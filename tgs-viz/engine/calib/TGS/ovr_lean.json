@@ -1,0 +1,592 @@
+{
+ "league": "TGS",
+ "fitted_at": "2026-12-04T09:50:22",
+ "wired": false,
+ "purpose": "What one OVR point is worth at equal shown ratings. NOT read by the engine or the app.",
+ "units": {
+  "hitters": "offensive runs per 650 PA (the app's wOBA weights and scale)",
+  "pitchers": "runs saved per role season (BF from the metadata), from the wOBA allowed",
+  "waa_per_run": 0.09963
+ },
+ "method": "OVR lean: what a player's OVR says beyond his shown ratings (TGS).\n\nThe 20-80 ratings are shown in 5-point steps. OVR is shown in 1-point steps and\nOOTP builds it from the exact ratings, so OVR carries part of what the steps\nhide. This script measures how much.\n\n  lab    the sim archive (calib/TGS Batting/Pitching/Fielding.csv, every clone\n         season pooled per player) against the lab ratings (Hitters.csv,\n         Pitchers.csv). Outcome = real results over a very large sample.\n  live   full real seasons (2044, 2045) against the mid-season ratings pull of\n         that season (backtest/vintages/TGS). Completed seasons only.\n\nThe lab is a standardized league (every player 27, no vR/vL splits, one\nvelocity and ground-ball type) and its OVR runs on a tighter scale than the\nlive league's: +10 on every batting rating buys fewer OVR points there. So a\nlab slope is restated per LIVE OVR point (ovr_scale) before the two are\ncompared. The live slope is the one that speaks for the real league.\n\nMethod: weighted least squares of the outcome on the shown ratings AND OVR.\nThe OVR coefficient is then the value of one OVR point at EQUAL shown ratings\n(same number as residualizing both sides on the ratings first). Controls:\nevery batting / pitching rating vs R and vs L, their squares and a bend at 50,\nrunning, the listed position, and the defensive tools of that position.",
+ "hitters_lab": {
+  "n": 404,
+  "pa": 71007507,
+  "clone_blocks": 36,
+  "seasons": 360,
+  "specs": {
+   "linear": {
+    "n": 404,
+    "slope": 0.76388,
+    "se": 0.0817,
+    "raw": 1.52312,
+    "raw_se": 0.04836,
+    "ovr_r2": 0.90074,
+    "ovr_resid_sd": 2.88595
+   },
+   "nl": {
+    "n": 404,
+    "slope": 0.74627,
+    "se": 0.06644,
+    "raw": 1.52312,
+    "raw_se": 0.04836,
+    "ovr_r2": 0.91496,
+    "ovr_resid_sd": 2.67134
+   },
+   "bucket": {
+    "n": 404,
+    "slope": 0.54389,
+    "se": 0.06679,
+    "raw": 1.52312,
+    "raw_se": 0.04836,
+    "ovr_r2": 0.93982,
+    "ovr_resid_sd": 2.24722
+   }
+  },
+  "channels": {
+   "ubb": {
+    "n": 404,
+    "slope": 0.00031,
+    "se": 9e-05,
+    "raw": 0.00056,
+    "raw_se": 0.0001,
+    "ovr_r2": 0.91496,
+    "ovr_resid_sd": 2.67134
+   },
+   "hr": {
+    "n": 404,
+    "slope": 0.00038,
+    "se": 5e-05,
+    "raw": 0.00061,
+    "raw_se": 6e-05,
+    "ovr_r2": 0.91496,
+    "ovr_resid_sd": 2.67134
+   },
+   "k": {
+    "n": 404,
+    "slope": -0.00129,
+    "se": 0.00026,
+    "raw": -0.00295,
+    "raw_se": 0.00039,
+    "ovr_r2": 0.91496,
+    "ovr_resid_sd": 2.67134
+   },
+   "babip": {
+    "n": 404,
+    "slope": 0.00045,
+    "se": 0.0001,
+    "raw": 0.00115,
+    "raw_se": 0.00014,
+    "ovr_r2": 0.91496,
+    "ovr_resid_sd": 2.67134
+   },
+   "xbh": {
+    "n": 404,
+    "slope": 6e-05,
+    "se": 0.00018,
+    "raw": 0.00098,
+    "raw_se": 0.00028,
+    "ovr_r2": 0.91496,
+    "ovr_resid_sd": 2.67134
+   }
+  },
+  "defense_zr_per_1200": {
+   "n": 373,
+   "slope": 0.04593,
+   "se": 0.07854,
+   "raw": 0.15093,
+   "raw_se": 0.04826,
+   "ovr_r2": 0.91539,
+   "ovr_resid_sd": 2.69379
+  },
+  "by_position": {
+   "C": {
+    "n": 53,
+    "slope": 0.64376,
+    "se": 0.0575,
+    "shrunk": 0.68396
+   },
+   "1B": {
+    "n": 51,
+    "slope": 1.11307,
+    "se": 0.09425,
+    "shrunk": 1.04196
+   },
+   "2B": {
+    "n": 48,
+    "slope": 0.86093,
+    "se": 0.09683,
+    "shrunk": 0.87438
+   },
+   "3B": {
+    "n": 46,
+    "slope": 0.91132,
+    "se": 0.09121,
+    "shrunk": 0.90766
+   },
+   "SS": {
+    "n": 47,
+    "slope": 0.94276,
+    "se": 0.07761,
+    "shrunk": 0.93189
+   },
+   "LF": {
+    "n": 54,
+    "slope": 0.93591,
+    "se": 0.08215,
+    "shrunk": 0.92597
+   },
+   "CF": {
+    "n": 56,
+    "slope": 0.89676,
+    "se": 0.08926,
+    "shrunk": 0.89771
+   },
+   "RF": {
+    "n": 49,
+    "slope": 0.95891,
+    "se": 0.10933,
+    "shrunk": 0.93514
+   }
+  },
+  "by_position_tau": 0.13324,
+  "by_ovr_half": {
+   "OVR below median": {
+    "n": 183,
+    "slope": 1.5388,
+    "se": 0.26716,
+    "raw": 2.39929,
+    "raw_se": 0.14544,
+    "ovr_r2": 0.89608,
+    "ovr_resid_sd": 1.36503
+   },
+   "OVR median and up": {
+    "n": 221,
+    "slope": 0.75167,
+    "se": 0.07949,
+    "raw": 1.1318,
+    "raw_se": 0.06314,
+    "ovr_r2": 0.88216,
+    "ovr_resid_sd": 2.30489
+   }
+  }
+ },
+ "hitters_live": {
+  "seasons": {
+   "2044": {
+    "n": 349,
+    "slope": 0.36581,
+    "se": 0.2678,
+    "raw": 1.58851,
+    "raw_se": 0.10129,
+    "ovr_r2": 0.89914,
+    "ovr_resid_sd": 2.93434,
+    "pull": "21",
+    "ratings_game_date": "2044-07-04",
+    "stats": "backtest\\actuals\\TGS\\2044\\batting.csv",
+    "pull_hitters": 3224,
+    "pull_ovr_r2": 0.91745,
+    "pull_resid_sd": 1.93675
+   },
+   "2045": {
+    "n": 311,
+    "slope": 0.50408,
+    "se": 0.2398,
+    "raw": 1.40915,
+    "raw_se": 0.09853,
+    "ovr_r2": 0.90338,
+    "ovr_resid_sd": 2.96275,
+    "pull": "73",
+    "ratings_game_date": "2045-07-03",
+    "stats": "ingest\\.cache\\metadata_tgs_2045\\bat1.json",
+    "pull_hitters": 3399,
+    "pull_ovr_r2": 0.91554,
+    "pull_resid_sd": 1.96884
+   }
+  },
+  "pooled": {
+   "n": 660,
+   "slope": 0.42865,
+   "se": 0.17868,
+   "raw": 1.49669,
+   "raw_se": 0.08307,
+   "ovr_r2": 0.89373,
+   "ovr_resid_sd": 3.05973
+  },
+  "by_age": {
+   "ages 27 and up": {
+    "n": 358,
+    "slope": 0.23521,
+    "se": 0.23793,
+    "raw": 1.51276,
+    "raw_se": 0.10296,
+    "ovr_r2": 0.89533,
+    "ovr_resid_sd": 2.95792
+   },
+   "ages under 27": {
+    "n": 302,
+    "slope": 0.62253,
+    "se": 0.32209,
+    "raw": 1.44547,
+    "raw_se": 0.12738,
+    "ovr_r2": 0.91951,
+    "ovr_resid_sd": 2.69508
+   }
+  },
+  "pooled_bucket_spec": {
+   "n": 660,
+   "slope": 0.2889,
+   "se": 0.19433,
+   "raw": 1.49669,
+   "raw_se": 0.08307,
+   "ovr_r2": 0.91612,
+   "ovr_resid_sd": 2.71833
+  },
+  "pull_wide_gap": {
+   "note": "OVR gap from one fit over every hitter in the pull with ratings in range; lopsided for regulars, so weaker than the fit among regulars",
+   "slope": 0.25944,
+   "se": 0.13066,
+   "resid_sd_regulars": 3.9386,
+   "resid_p05_p95": [
+    -3.7020785641873877,
+    9.074141665557182
+   ],
+   "resid_min_max": [
+    -9.72461067868511,
+    18.22379857782485
+   ]
+  },
+  "by_position": {
+   "C": {
+    "n": 74,
+    "slope": 0.60935,
+    "se": 0.23174,
+    "shrunk": 0.50032
+   },
+   "1B": {
+    "n": 100,
+    "slope": 0.49752,
+    "se": 0.23492,
+    "shrunk": 0.50032
+   },
+   "2B": {
+    "n": 73,
+    "slope": 0.37466,
+    "se": 0.27891,
+    "shrunk": 0.50032
+   },
+   "3B": {
+    "n": 73,
+    "slope": 0.49041,
+    "se": 0.23111,
+    "shrunk": 0.50032
+   },
+   "SS": {
+    "n": 80,
+    "slope": 0.64241,
+    "se": 0.30994,
+    "shrunk": 0.50032
+   },
+   "LF": {
+    "n": 79,
+    "slope": 0.37331,
+    "se": 0.24611,
+    "shrunk": 0.50032
+   },
+   "CF": {
+    "n": 83,
+    "slope": 0.9119,
+    "se": 0.27812,
+    "shrunk": 0.50032
+   },
+   "RF": {
+    "n": 81,
+    "slope": 0.15399,
+    "se": 0.26636,
+    "shrunk": 0.50032
+   }
+  },
+  "ratio_to_lab": 0.57439,
+  "ovr_scale": {
+   "lab": 19.69117,
+   "live": 24.47186,
+   "live_points_per_lab_point": 0.80465
+  },
+  "lab_slope_in_live_points": {
+   "main": 0.60049,
+   "strict": 0.43764
+  }
+ },
+ "pitchers_lab": {
+  "SP": {
+   "n": 160,
+   "bf": 43402140,
+   "bf_role": 800.0,
+   "specs": {
+    "linear": {
+     "n": 160,
+     "slope": 0.4814,
+     "se": 0.16417,
+     "raw": 1.22448,
+     "raw_se": 0.07267,
+     "ovr_r2": 0.9074,
+     "ovr_resid_sd": 3.94496
+    },
+    "nl": {
+     "n": 160,
+     "slope": 0.29566,
+     "se": 0.13468,
+     "raw": 1.22448,
+     "raw_se": 0.07267,
+     "ovr_r2": 0.93059,
+     "ovr_resid_sd": 3.41536
+    }
+   },
+   "channels": {
+    "k": {
+     "n": 160,
+     "slope": 0.00037,
+     "se": 0.00012,
+     "raw": 0.00177,
+     "raw_se": 0.00029,
+     "ovr_r2": 0.93059,
+     "ovr_resid_sd": 3.41536
+    },
+    "ubb": {
+     "n": 160,
+     "slope": -0.00036,
+     "se": 0.00012,
+     "raw": -0.00091,
+     "raw_se": 0.00015,
+     "ovr_r2": 0.93059,
+     "ovr_resid_sd": 3.41536
+    },
+    "hr": {
+     "n": 160,
+     "slope": -0.00033,
+     "se": 6e-05,
+     "raw": -0.00063,
+     "raw_se": 6e-05,
+     "ovr_r2": 0.93059,
+     "ovr_resid_sd": 3.41536
+    },
+    "babip": {
+     "n": 160,
+     "slope": 0.00066,
+     "se": 0.00026,
+     "raw": 1e-05,
+     "raw_se": 8e-05,
+     "ovr_r2": 0.93059,
+     "ovr_resid_sd": 3.41536
+    }
+   },
+   "runs_allowed": {
+    "n": 160,
+    "slope": 0.21024,
+    "se": 0.11373,
+    "raw": 1.0272,
+    "raw_se": 0.06678,
+    "ovr_r2": 0.93059,
+    "ovr_resid_sd": 3.41536
+   }
+  },
+  "RP": {
+   "n": 224,
+   "bf": 27585628,
+   "bf_role": 300.0,
+   "specs": {
+    "linear": {
+     "n": 224,
+     "slope": 0.2707,
+     "se": 0.04385,
+     "raw": 0.47329,
+     "raw_se": 0.022,
+     "ovr_r2": 0.87807,
+     "ovr_resid_sd": 3.75777
+    },
+    "nl": {
+     "n": 224,
+     "slope": 0.17036,
+     "se": 0.04381,
+     "raw": 0.47329,
+     "raw_se": 0.022,
+     "ovr_r2": 0.8991,
+     "ovr_resid_sd": 3.41834
+    }
+   },
+   "channels": {
+    "k": {
+     "n": 224,
+     "slope": 3e-05,
+     "se": 0.00012,
+     "raw": 0.00237,
+     "raw_se": 0.00033,
+     "ovr_r2": 0.8991,
+     "ovr_resid_sd": 3.41834
+    },
+    "ubb": {
+     "n": 224,
+     "slope": -0.00053,
+     "se": 0.00011,
+     "raw": -0.00116,
+     "raw_se": 0.00022,
+     "ovr_r2": 0.8991,
+     "ovr_resid_sd": 3.41834
+    },
+    "hr": {
+     "n": 224,
+     "slope": -0.00027,
+     "se": 4e-05,
+     "raw": -0.00056,
+     "raw_se": 7e-05,
+     "ovr_r2": 0.8991,
+     "ovr_resid_sd": 3.41834
+    },
+    "babip": {
+     "n": 224,
+     "slope": -3e-05,
+     "se": 0.00024,
+     "raw": 4e-05,
+     "raw_se": 9e-05,
+     "ovr_r2": 0.8991,
+     "ovr_resid_sd": 3.41834
+    }
+   },
+   "runs_allowed": {
+    "n": 224,
+    "slope": 0.12397,
+    "se": 0.03912,
+    "raw": 0.40535,
+    "raw_se": 0.02074,
+    "ovr_r2": 0.8991,
+    "ovr_resid_sd": 3.41834
+   }
+  }
+ },
+ "pitchers_live": {
+  "SP": {
+   "seasons": {
+    "2044": {
+     "n": 148,
+     "slope": 0.52981,
+     "se": 0.43136,
+     "raw": 1.16847,
+     "raw_se": 0.13768,
+     "ovr_r2": 0.88895,
+     "ovr_resid_sd": 3.12324,
+     "pull": "21",
+     "ratings_game_date": "2044-07-04",
+     "stats": "backtest\\actuals\\TGS\\2044\\pitching.csv"
+    },
+    "2045": {
+     "n": 125,
+     "slope": 0.94074,
+     "se": 0.45211,
+     "raw": 1.00854,
+     "raw_se": 0.13384,
+     "ovr_r2": 0.91599,
+     "ovr_resid_sd": 2.77688,
+     "pull": "73",
+     "ratings_game_date": "2045-07-03",
+     "stats": "ingest\\.cache\\metadata_tgs_2045\\pit1.json"
+    }
+   },
+   "pooled": {
+    "n": 273,
+    "slope": 0.57349,
+    "se": 0.28848,
+    "raw": 1.09565,
+    "raw_se": 0.09803,
+    "ovr_r2": 0.89479,
+    "ovr_resid_sd": 3.0709
+   },
+   "pooled_runs_allowed": {
+    "n": 273,
+    "slope": 0.30699,
+    "se": 0.26198,
+    "raw": 0.86009,
+    "raw_se": 0.09402,
+    "ovr_r2": 0.89479,
+    "ovr_resid_sd": 3.0709
+   },
+   "pull_wide_gap": {
+    "slope": 0.34647,
+    "se": 0.18407,
+    "resid_sd_regulars": 4.01961,
+    "resid_p05_p95": [
+     -3.884885881214182,
+     9.12858616420675
+    ]
+   },
+   "ovr_scale": {
+    "lab": 15.54871,
+    "live": 21.37411,
+    "live_points_per_lab_point": 0.72746
+   },
+   "lab_slope_in_live_points": 0.21508,
+   "ratio_to_lab": 1.93973
+  },
+  "RP": {
+   "seasons": {
+    "2044": {
+     "n": 233,
+     "slope": 0.39858,
+     "se": 0.17892,
+     "raw": 0.57357,
+     "raw_se": 0.05508,
+     "ovr_r2": 0.91612,
+     "ovr_resid_sd": 2.82533,
+     "pull": "21",
+     "ratings_game_date": "2044-07-04",
+     "stats": "backtest\\actuals\\TGS\\2044\\pitching.csv"
+    },
+    "2045": {
+     "n": 203,
+     "slope": -0.13522,
+     "se": 0.24745,
+     "raw": 0.46632,
+     "raw_se": 0.05719,
+     "ovr_r2": 0.92129,
+     "ovr_resid_sd": 2.70771,
+     "pull": "73",
+     "ratings_game_date": "2045-07-03",
+     "stats": "ingest\\.cache\\metadata_tgs_2045\\pit1.json"
+    }
+   },
+   "pooled": {
+    "n": 436,
+    "slope": 0.14095,
+    "se": 0.14496,
+    "raw": 0.52355,
+    "raw_se": 0.04114,
+    "ovr_r2": 0.91395,
+    "ovr_resid_sd": 2.8475
+   },
+   "pooled_runs_allowed": {
+    "n": 436,
+    "slope": 0.08356,
+    "se": 0.13538,
+    "raw": 0.42371,
+    "raw_se": 0.03878,
+    "ovr_r2": 0.91395,
+    "ovr_resid_sd": 2.8475
+   },
+   "pull_wide_gap": {
+    "slope": 0.07812,
+    "se": 0.10621,
+    "resid_sd_regulars": 3.82789,
+    "resid_p05_p95": [
+     -5.056065129948593,
+     8.02223963125488
+    ]
+   },
+   "ovr_scale": {
+    "lab": 15.67907,
+    "live": 21.92103,
+    "live_points_per_lab_point": 0.71525
+   },
+   "lab_slope_in_live_points": 0.12185,
+   "ratio_to_lab": 0.82736
+  }
+ }
+}

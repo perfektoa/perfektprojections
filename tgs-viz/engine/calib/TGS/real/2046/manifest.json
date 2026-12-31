@@ -1,0 +1,17 @@
+{
+ "league": "TGS",
+ "season": 2046,
+ "ootp_version": "27",
+ "ratings_pull": {
+  "pull_id": 641,
+  "game_date": "2046-09-17",
+  "source": "live"
+ },
+ "stat_feeds": "tgs-viz/ingest/.cache/metadata_tgs_2046",
+ "pa": 175580.0,
+ "bf": 175580.0,
+ "hitters_with_ratings": 502,
+ "pitchers_with_ratings": 494,
+ "hitters_without_ratings": 0,
+ "clubs": 28
+}

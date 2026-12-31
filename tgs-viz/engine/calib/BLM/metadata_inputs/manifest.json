@@ -1,40 +1,68 @@
 {
  "league": "BLM",
  "slug": "blm",
- "season": 2058,
- "in_game_date": "2058-12-30",
+ "season": 2059,
+ "in_game_date": "2059-10-04",
  "league_ids": [
   "144"
  ],
- "pull": "C:\\Users\\perfe\\Desktop\\TGS Projections\\tgs-viz\\ingest\\.cache\\history\\statsplus_blm_20260913-1942.json",
+ "pull": "C:\\Users\\perfe\\Desktop\\TGS Projections\\tgs-viz\\ingest\\.cache\\history\\statsplus_blm_20261208-1503.json",
  "counts": {
   "Hitting_Data": 550,
-  "Pitching_Data": 523,
+  "Pitching_Data": 501,
   "Fielding_Data": [
-   102,
-   184,
-   172,
-   169,
-   158,
-   205,
-   159,
-   196
+   84,
+   192,
+   174,
+   165,
+   153,
+   207,
+   144,
+   192
   ],
-  "Batter_Ratings_vR": 547,
-  "Batter_Ratings_vL": 533,
-  "hitters_not_in_pull": 3,
-  "Fielding_Ratings": 546,
-  "fielders_not_in_pull": 3,
-  "SP_Ratings_vR": 267,
+  "Batter_Ratings_vR": 549,
+  "Batter_Ratings_vL": 541,
+  "hitters_not_in_pull": 0,
+  "Fielding_Ratings": 552,
+  "fielders_not_in_pull": 0,
+  "SP_Ratings_vR": 266,
   "SP_Ratings_vL": 266,
-  "RP_Ratings_vR": 391,
-  "RP_Ratings_vL": 391,
-  "SP_Data": 267,
-  "RP_Data": 392
+  "RP_Ratings_vR": 379,
+  "RP_Ratings_vL": 376,
+  "SP_Data": 266,
+  "RP_Data": 380
  },
  "paste_check": {
-  "exact": 519,
+  "exact": 493,
   "partial": 0,
-  "absent": 0
+  "absent": 7
+ },
+ "left_out_no_mlb_pitching": [
+  "54290",
+  "55496",
+  "57475",
+  "57520",
+  "58826",
+  "58843",
+  "59018",
+  "59877",
+  "59963",
+  "60027",
+  "61483",
+  "62596"
+ ],
+ "added_from_totals": {
+  "SP": [],
+  "RP": [
+   "55381",
+   "33744",
+   "23462",
+   "47485",
+   "47050",
+   "52079"
+  ],
+  "left_out_both_roles": [
+   "52486"
+  ]
  }
 }

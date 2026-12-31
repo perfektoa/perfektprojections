@@ -1,13 +1,13 @@
 {
  "league": "BLM",
- "fitted_at": "2026-10-01T12:28:25",
- "source": "engine/fielding_curves_fit.py over calib/BLM archive + live population (offsets) from tgs-viz\\engine\\calib\\BLM\\metadata_inputs CSVs (season 2058, in-game date 2058-12-30, ratings pull statsplus_blm_20260913-1942.json, CSVs saved 2026-10-01 12:28)",
+ "fitted_at": "2026-12-08T18:04:09",
+ "source": "engine/fielding_curves_fit.py over calib/BLM archive + live population (offsets) from tgs-viz\\engine\\calib\\BLM\\metadata_inputs CSVs (season 2059, in-game date 2059-10-04, ratings pull statsplus_blm_20261208-1503.json, CSVs saved 2026-12-08 18:03)",
  "positions": {
   "1B": {
    "rng": "IF RNG",
    "x2": "HT",
    "m2": 0.00051774723759938,
-   "offset": 0.09690626550225252,
+   "offset": 0.09498372909864622,
    "knots": [
     [
      35.0,
@@ -43,7 +43,7 @@
     ]
    ],
    "gt_pm": 0.8668944801168462,
-   "live_ip_coverage": 0.9991908200460847,
+   "live_ip_coverage": 1.0,
    "plays_cell": "T5",
    "rpp_cell": "H38",
    "elig_min_rng": 20,
@@ -102,7 +102,7 @@
    "rng": "IF RNG",
    "x2": "IF ARM",
    "m2": 0.0003524331578031011,
-   "offset": 0.00666332404163477,
+   "offset": 0.00734731844071362,
    "knots": [
     [
      45.0,
@@ -197,7 +197,7 @@
    "rng": "IF RNG",
    "x2": "IF ARM",
    "m2": 0.002160906873700184,
-   "offset": 0.15069916991122403,
+   "offset": 0.1492305725478997,
    "knots": [
     [
      35.0,
@@ -292,7 +292,7 @@
    "rng": "IF RNG",
    "x2": "IF ARM",
    "m2": 0.0016928926733525234,
-   "offset": 0.10612991398592443,
+   "offset": 0.10490832396979914,
    "knots": [
     [
      55.0,
@@ -367,7 +367,7 @@
    "rng": "OF RNG",
    "x2": null,
    "m2": null,
-   "offset": -0.005252319433307959,
+   "offset": -0.0038952066121995324,
    "knots": [
     [
      35.0,
@@ -462,7 +462,7 @@
    "rng": "OF RNG",
    "x2": null,
    "m2": null,
-   "offset": -0.014357797893206108,
+   "offset": -0.018454243646030148,
    "knots": [
     [
      60.0,
@@ -527,7 +527,7 @@
    "rng": "OF RNG",
    "x2": null,
    "m2": null,
-   "offset": 0.0024126508340777657,
+   "offset": 0.003346201673120671,
    "knots": [
     [
      40.0,

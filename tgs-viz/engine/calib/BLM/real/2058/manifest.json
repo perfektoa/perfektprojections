@@ -1,0 +1,17 @@
+{
+ "league": "BLM",
+ "season": 2058,
+ "ootp_version": "27",
+ "ratings_pull": {
+  "pull_id": 65,
+  "game_date": "2058-10-01",
+  "source": "live"
+ },
+ "stat_feeds": "tgs-viz/ingest/.cache/metadata_blm_2058",
+ "pa": 183422.0,
+ "bf": 183422.0,
+ "hitters_with_ratings": 546,
+ "pitchers_with_ratings": 522,
+ "hitters_without_ratings": 3,
+ "clubs": 30
+}
