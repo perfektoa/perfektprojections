@@ -112,77 +112,74 @@
  },
  "scoring": {
   "TGS": {
-   "to_pull": 604,
-   "to_date": "2046-01-01",
-   "from_pull": 580,
-   "from_date": "2044-12-26",
-   "span_game_years": 1.016,
+   "to_pull": 644,
+   "to_date": "2046-10-31",
+   "from_pull": 598,
+   "from_date": "2045-11-05",
+   "span_game_years": 0.986,
    "pull_rule": "dev_signals.choose_clean_pulls: the pull nearest one game-year back whose pair with the latest pull ratings_db.pair_guard does not flag; growth / span",
-   "unguarded_from_pull": 41,
+   "unguarded_from_pull": 598,
    "dates": "in-game",
-   "choose_notes": [
-    "pull 41 (2044-12-26) skipped, rating scale event between it and the latest pull: pitchers: rating scale event: median STU shift -5.0 points across 4067 pitchers (bar 2); hitters: rating scale event: median EYE P shift -5.0 points across 4581 hitters (bar 2)",
-    "earlier pull moved from 41 to 580 by the scale-event guard"
-   ],
+   "choose_notes": [],
    "from_by_role": {
     "P": {
-     "pull": 580,
-     "date": "2044-12-26",
-     "span_game_years": 1.016
+     "pull": 598,
+     "date": "2045-11-05",
+     "span_game_years": 0.986
     },
     "H": {
-     "pull": 580,
-     "date": "2044-12-26",
-     "span_game_years": 1.016
+     "pull": 598,
+     "date": "2045-11-05",
+     "span_game_years": 0.986
     }
    },
-   "to_source": "tgs-viz\\ingest\\.cache\\history\\statsplus_tgs_20261027-1908.json",
+   "to_source": "tgs-viz\\ingest\\.cache\\history\\statsplus_tgs_20261231-1629.json",
    "raw_vs_app_ratings": {
-    "agree": 39819,
+    "agree": 38220,
     "differ": 0
    },
    "waa_cache": {
-    "fingerprint": "e56fccf69e",
-    "to": "2026-10-27_p604.csv.gz.e56fccf69e.json",
-    "from_H": "2044-12-26_p580.csv.gz.e56fccf69e.json",
-    "from_P": "2044-12-26_p580.csv.gz.e56fccf69e.json"
+    "fingerprint": "966e6fedcc",
+    "to": "2026-12-31_p644.csv.gz.966e6fedcc.json",
+    "from_H": "2026-10-19_p598.csv.gz.966e6fedcc.json",
+    "from_P": "2026-10-19_p598.csv.gz.966e6fedcc.json"
    },
-   "wl_read_as_R": 919,
+   "wl_read_as_R": 765,
    "app_now_vs_cache_now": {
-    "n": 13273,
+    "n": 12740,
     "mean_app_minus_cache": 0.0,
     "corr": 1.0,
     "why": "the app's now must match the neutral-park engine the DEV cache used; a gap here would mean a park or calibration layer in the app numbers"
    },
    "from_source": {
-    "H": "vintages/TGS/2044-12-26_p580.csv.gz",
-    "P": "vintages/TGS/2044-12-26_p580.csv.gz"
+    "H": "vintages/TGS/2026-10-19_p598.csv.gz",
+    "P": "vintages/TGS/2026-10-19_p598.csv.gz"
    },
    "reused_id": {
-    "H": 9,
-    "P": 2
+    "H": 516,
+    "P": 448
    },
    "earlier_card": {
     "H": {
-     "ages_16_26": 5603,
-     "out_of_org_a_year_back_card_read": 4297,
-     "in_org_a_year_back": 0,
-     "card_replaced": 7,
-     "card_replaced_all_ages": 7,
-     "no_earlier_card": 1299
+     "ages_16_26": 5535,
+     "out_of_org_a_year_back_card_read": 1530,
+     "in_org_a_year_back": 3033,
+     "card_replaced": 6,
+     "card_replaced_all_ages": 6,
+     "no_earlier_card": 972
     },
     "P": {
-     "ages_16_26": 5095,
-     "out_of_org_a_year_back_card_read": 3896,
-     "in_org_a_year_back": 0,
-     "card_replaced": 9,
-     "card_replaced_all_ages": 9,
-     "no_earlier_card": 1190
+     "ages_16_26": 4910,
+     "out_of_org_a_year_back_card_read": 1575,
+     "in_org_a_year_back": 2462,
+     "card_replaced": 0,
+     "card_replaced_all_ages": 0,
+     "no_earlier_card": 873
     }
    },
    "players": {
-    "H": 6920,
-    "P": 6353
+    "H": 6650,
+    "P": 6090
    }
   }
  },
@@ -2705,5 +2702,5 @@
    ]
   }
  },
- "scoring_rebuilt": "2026-10-27T19:13:23"
+ "scoring_rebuilt": "2026-12-31T16:42:45"
 }

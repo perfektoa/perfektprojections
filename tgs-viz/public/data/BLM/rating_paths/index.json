@@ -1,5 +1,5 @@
 {
- "generated": "2026-10-27T19:20:12",
+ "generated": "2026-12-31T16:49:39",
  "league": "BLM",
  "direct_max_age": 24,
  "models_generated": "2026-10-08T15:48:53",
@@ -48,19 +48,19 @@
   0.75
  ],
  "note": {
-  "to_pull": 605,
-  "to_date": "2059-05-19",
-  "from_pull": 30,
-  "from_date": "2058-05-27",
-  "span_game_years": 0.977,
-  "to_file": "2026-10-27_p605.csv.gz",
+  "to_pull": 645,
+  "to_date": "2060-02-15",
+  "from_pull": 589,
+  "from_date": "2059-02-16",
+  "span_game_years": 0.997,
+  "to_file": "2026-12-31_p645.csv.gz",
   "movement": {
-   "players_with_movement": 12563,
-   "reused_id": 1,
-   "card_replaced": 2
+   "players_with_movement": 11588,
+   "reused_id": 0,
+   "card_replaced": 5
   }
  },
- "players": 14075,
+ "players": 13194,
  "validation": {
   "generated": "2026-10-08T15:48:53",
   "quick": false,

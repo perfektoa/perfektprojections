@@ -112,74 +112,74 @@
  },
  "scoring": {
   "BLM": {
-   "to_pull": 605,
-   "to_date": "2059-05-19",
-   "from_pull": 30,
-   "from_date": "2058-05-27",
-   "span_game_years": 0.977,
+   "to_pull": 645,
+   "to_date": "2060-02-15",
+   "from_pull": 589,
+   "from_date": "2059-02-16",
+   "span_game_years": 0.997,
    "pull_rule": "dev_signals.choose_clean_pulls: the pull nearest one game-year back whose pair with the latest pull ratings_db.pair_guard does not flag; growth / span",
-   "unguarded_from_pull": 30,
+   "unguarded_from_pull": 589,
    "dates": "in-game",
    "choose_notes": [],
    "from_by_role": {
     "P": {
-     "pull": 30,
-     "date": "2058-05-27",
-     "span_game_years": 0.977
+     "pull": 589,
+     "date": "2059-02-16",
+     "span_game_years": 0.997
     },
     "H": {
-     "pull": 30,
-     "date": "2058-05-27",
-     "span_game_years": 0.977
+     "pull": 589,
+     "date": "2059-02-16",
+     "span_game_years": 0.997
     }
    },
-   "to_source": "tgs-viz\\ingest\\.cache\\history\\statsplus_blm_20261027-1909.json",
+   "to_source": "tgs-viz\\ingest\\.cache\\history\\statsplus_blm_20261231-1630.json",
    "raw_vs_app_ratings": {
-    "agree": 42237,
+    "agree": 39588,
     "differ": 0
    },
    "waa_cache": {
-    "fingerprint": "ffe4c78059",
-    "to": "2026-10-27_p605.csv.gz.ffe4c78059.json",
-    "from_H": "2026-08-07_p30.csv.gz.ffe4c78059.json",
-    "from_P": "2026-08-07_p30.csv.gz.ffe4c78059.json"
+    "fingerprint": "0c9b7a5ffb",
+    "to": "2026-12-31_p645.csv.gz.0c9b7a5ffb.json",
+    "from_H": "2026-10-09_p589.csv.gz.0c9b7a5ffb.json",
+    "from_P": "2026-10-09_p589.csv.gz.0c9b7a5ffb.json"
    },
    "wl_read_as_R": 0,
    "app_now_vs_cache_now": {
-    "n": 14079,
+    "n": 13196,
     "mean_app_minus_cache": 0.0,
     "corr": 1.0,
     "why": "the app's now must match the neutral-park engine the DEV cache used; a gap here would mean a park or calibration layer in the app numbers"
    },
    "from_source": {
-    "H": "vintages/BLM/2026-08-07_p30.csv.gz",
-    "P": "vintages/BLM/2026-08-07_p30.csv.gz"
+    "H": "vintages/BLM/2026-10-09_p589.csv.gz",
+    "P": "vintages/BLM/2026-10-09_p589.csv.gz"
    },
    "reused_id": {
-    "H": 1,
+    "H": 0,
     "P": 0
    },
    "earlier_card": {
     "H": {
-     "ages_16_26": 6028,
-     "out_of_org_a_year_back_card_read": 1749,
-     "in_org_a_year_back": 3715,
-     "card_replaced": 1,
-     "card_replaced_all_ages": 1,
-     "no_earlier_card": 564
+     "ages_16_26": 5821,
+     "out_of_org_a_year_back_card_read": 1515,
+     "in_org_a_year_back": 3620,
+     "card_replaced": 0,
+     "card_replaced_all_ages": 0,
+     "no_earlier_card": 686
     },
     "P": {
-     "ages_16_26": 6199,
-     "out_of_org_a_year_back_card_read": 2075,
-     "in_org_a_year_back": 3478,
-     "card_replaced": 1,
-     "card_replaced_all_ages": 1,
-     "no_earlier_card": 646
+     "ages_16_26": 5866,
+     "out_of_org_a_year_back_card_read": 1715,
+     "in_org_a_year_back": 3370,
+     "card_replaced": 5,
+     "card_replaced_all_ages": 5,
+     "no_earlier_card": 781
     }
    },
    "players": {
-    "H": 7001,
-    "P": 7078
+    "H": 6609,
+    "P": 6587
    }
   }
  },
@@ -2702,5 +2702,5 @@
    ]
   }
  },
- "scoring_rebuilt": "2026-10-27T19:13:32"
+ "scoring_rebuilt": "2026-12-31T16:42:55"
 }
