@@ -137,6 +137,37 @@ def rating_mean(ratings, ids, col):
     vals = [ratings[i][col] for i in ids if i in ratings and isinstance(ratings[i].get(col), (int, float))]
     return sum(vals) / len(vals)
 
+# ---------------------------------------------------------------- real seasons
+# The league's own finished real seasons (engine/real_pool.py: OOTP 27 seasons
+# only, never another league's) join the hitting and pitching fits beside the
+# sim pool. One point per player-season, weight = his PA / BF: a real plate
+# appearance counts the same as a simulated one.
+REAL_WEIGHT = 1.0
+
+
+def _level_match(raw, segs, xbase):
+    """One real season's points of one block family, moved to the sim pool's level.
+      raw   [(rating, rate, weight)] of the season's visible players
+      segs  [(filter, (intercept, slope))] the SIM-ONLY fits of the family
+    Returns [(rating, rating - xbase, y, weight)] with y in the fit's own
+    units (rate minus the sim Grand Total rate), shifted by one constant so the
+    season's weighted mean equals the sim lines' weighted mean over the same
+    players. The real league's rates sit at another level than the regression
+    league's (other players, other league totals); the shift removes that, so
+    a real season changes the SHAPE of a line and never a league level (the
+    metadata sets the levels). Ratings outside every fitted segment are left
+    out, like in the sim fit. The shift uses the sim-only lines, once."""
+    pts = []
+    for r, y, w in raw:
+        f = next((b + m * (r - xbase) for filt, (b, m) in segs if filt(r)), None)
+        if f is not None and w > 0:
+            pts.append((r, y, w, f))
+    sw = sum(p[2] for p in pts)
+    if sw <= 0:
+        return []
+    shift = sum(f * w for _, _, w, f in pts) / sw - sum(y * w for _, y, w, _ in pts) / sw
+    return [(r, r - xbase, y + shift, w * REAL_WEIGHT) for r, y, w, _ in pts]
+
 # ---------------------------------------------------------------- hitting
 
 HIT_FIELDS = ["pa", "ab", "ibb", "hp", "bb", "hr", "k", "h", "d", "t", "sb", "cs", "sf", "ubr"]
@@ -150,7 +181,7 @@ def _div(n, d, iferror=None):
     return n / d
 
 
-def hitting(bat_rows, hitters):
+def hitting(bat_rows, hitters, real=None):
     # pivot1: split_id=3, players with sum(pa) >= 10
     p1, _ = group_sum(bat_rows, "player_id", HIT_FIELDS, where=lambda r: r.get("split_id") == 3)
     vis1 = sorted(i for i, a in p1.items() if a["pa"] >= 10)
@@ -176,11 +207,14 @@ def hitting(bat_rows, hitters):
 
     rat = lambda col: {i: hitters[i][col] for i in hitters if isinstance(hitters[i].get(col), (int, float))}
 
-    def block(vis, agg, gt, xcol, yfn, filt, weight_from_p1=False, iferror0=False, subtract_gt=True):
+    simpts = {}   # label -> (sim points, x centre, rating filter), for the real-season pass
+
+    def block(label, vis, agg, gt, xcol, yfn, filt, weight_from_p1=False, iferror0=False, subtract_gt=True):
         xr = rat(xcol)
         xbase = rating_mean(hitters, vis, xcol)
         ybase = yfn(gt) if subtract_gt else 0.0
         pts = []
+        no_rate = []   # (player id, PA): a 0 denominator, so no rate to fit
         for i in vis:
             if i not in xr or not filt(xr[i]):
                 continue
@@ -194,9 +228,22 @@ def hitting(bat_rows, hitters):
                 y = yfn(agg[i]) - ybase
             except ZeroDivisionError:
                 if not iferror0:
-                    raise
+                    # e.g. a GAP block hitter whose only hits are home runs. He has no
+                    # rate, so he is left out of this block (the real-season rule below).
+                    no_rate.append((i, w))
+                    continue
                 y = 0.0
             pts.append((xr[i] - xbase, y, w))
+        if no_rate:
+            lost, kept = sum(w for _, w in no_rate), sum(p[2] for p in pts)
+            # a few stray bench players are normal; a large share means a broken dump
+            if lost > 0.001 * (lost + kept):
+                raise ZeroDivisionError(
+                    f"{label}: {len(no_rate)} hitters with {lost:,.0f} PA have a 0 denominator "
+                    f"(more than 0.1% of the block) - the pooled batting rows look broken")
+            who = ", ".join(f"{hitters[i].get('Name', int(i))} ({w:.0f} PA)" for i, w in no_rate)
+            print(f"  {label}: left out {len(no_rate)} hitter(s) with no rate (0 denominator): {who}")
+        simpts[label] = (pts, xbase, filt)
         return wls(pts)
 
     vis1_set = set(vis1)
@@ -207,21 +254,21 @@ def hitting(bat_rows, hitters):
     #      OWN rating, matching every other lo block. (lEye <=45 vs <50 is kept — all
     #      ratings are multiples of 5, so it is a verified no-op.)
     spe = rat("SPE"); gap = rat("GAP vR")
-    out["hEYE"]   = block(vis1, p1, gt1, "EYE vR", ubb,   lambda x: x >= 50)
-    out["lEye"]   = block(vis1, p1, gt1, "EYE vR", ubb,   lambda x: x <= 45)
-    out["hPOW"]   = block(vis1, p1, gt1, "POW vR", hrp,   lambda x: x >= 50)
-    out["lPOW"]   = block(vis1, p1, gt1, "POW vR", hrp,   lambda x: x < 50)
-    out["hK's"]   = block(vis1, p1, gt1, "K vR",   kp,    lambda x: x >= 50)
-    out["lK's"]   = block(vis1, p1, gt1, "K vR",   kp,    lambda x: x < 50)
-    out["hBABIP"] = block(vis1, p1, gt1, "BA vR",  babip, lambda x: x >= 50)
-    out["lBABIP"] = block(vis1, p1, gt1, "BA vR",  babip, lambda x: x < 50)
-    out["hGAP"]   = block(vis1, p1, gt1, "GAP vR", xbh,   lambda x: x >= 50)
-    out["lGAP"]   = block(vis1, p1, gt1, "GAP vR", xbh,   lambda x: x < 50)   # B10: was filtered on SPE
-    out["hSPE"]   = block(vis1, p1, gt1, "SPE", trip, lambda x: x >= 50, iferror0=True)
-    out["lSPE"]   = block(vis1, p1, gt1, "SPE", trip, lambda x: x < 50,  iferror0=True)  # B10: was filtered on GAP
+    out["hEYE"]   = block("hEYE", vis1, p1, gt1, "EYE vR", ubb,   lambda x: x >= 50)
+    out["lEye"]   = block("lEye", vis1, p1, gt1, "EYE vR", ubb,   lambda x: x <= 45)
+    out["hPOW"]   = block("hPOW", vis1, p1, gt1, "POW vR", hrp,   lambda x: x >= 50)
+    out["lPOW"]   = block("lPOW", vis1, p1, gt1, "POW vR", hrp,   lambda x: x < 50)
+    out["hK's"]   = block("hK's", vis1, p1, gt1, "K vR",   kp,    lambda x: x >= 50)
+    out["lK's"]   = block("lK's", vis1, p1, gt1, "K vR",   kp,    lambda x: x < 50)
+    out["hBABIP"] = block("hBABIP", vis1, p1, gt1, "BA vR",  babip, lambda x: x >= 50)
+    out["lBABIP"] = block("lBABIP", vis1, p1, gt1, "BA vR",  babip, lambda x: x < 50)
+    out["hGAP"]   = block("hGAP", vis1, p1, gt1, "GAP vR", xbh,   lambda x: x >= 50)
+    out["lGAP"]   = block("lGAP", vis1, p1, gt1, "GAP vR", xbh,   lambda x: x < 50)   # B10: was filtered on SPE
+    out["hSPE"]   = block("hSPE", vis1, p1, gt1, "SPE", trip, lambda x: x >= 50, iferror0=True)
+    out["lSPE"]   = block("lSPE", vis1, p1, gt1, "SPE", trip, lambda x: x < 50,  iferror0=True)  # B10: was filtered on GAP
 
     # ---- pivot2 blocks (split_id=1 stats; weight = pivot1 pa)
-    def block_p2(xcol, yfn, fcol, filt, subtract_gt=True, weight_iferror0=False):
+    def block_p2(label, xcol, yfn, fcol, filt, subtract_gt=True, weight_iferror0=False):
         xr, fr = rat(xcol), rat(fcol)
         xbase = rating_mean(hitters, vis2, xcol)
         ybase = yfn(gt2) if subtract_gt else 0.0
@@ -240,6 +287,7 @@ def hitting(bat_rows, hitters):
             except ZeroDivisionError:
                 y = 0.0  # all pivot2 y-INDEX cells are IFERROR(...,0)
             pts.append((xr[i] - xbase, y, w))
+        simpts[label] = (pts, xbase, filt)
         return wls(pts)
 
     # audit B1: the SBA block is fitted as DEVIATION from the pivot's grand-total rate
@@ -247,14 +295,67 @@ def hitting(bat_rows, hitters):
     # baked the archive league attempt rate into the intercept, and the sheet/engine then
     # added the live base C41 on top — double-counting the league rate (+0.4..+2.0 wSB
     # runs per fast player). Slope is unchanged; only the intercept drops by the GT rate.
-    out["hSBA"] = block_p2("STE", sba,      "STE", lambda f: f >= 55, subtract_gt=True)
+    out["hSBA"] = block_p2("hSBA", "STE", sba,      "STE", lambda f: f >= 55, subtract_gt=True)
     # audit B12: the SB% block selected its pool on SPE while regressing on STE — the
     # same swapped-column copy-drag as B10, and the odd one out here: hSBA and UBR both
     # filter on their own predictor. Stolen-base SUCCESS is a function of stealing
     # ability, not raw speed (user directive), so the pool is now the players the fit is
     # actually about. A fast runner who cannot steal no longer sets the success curve.
-    out["SB%"]  = block_p2("STE", sbpct,    "STE", lambda f: f >= 55)
-    out["UBR"]  = block_p2("RUN", ubr_rate, "RUN", lambda f: True, weight_iferror0=True)
+    out["SB%"]  = block_p2("SB%", "STE", sbpct,    "STE", lambda f: f >= 55)
+    out["UBR"]  = block_p2("UBR", "RUN", ubr_rate, "RUN", lambda f: True, weight_iferror0=True)
+
+    # ---- real seasons (real_pool.py). Same pivots per season: pivot1 = his
+    # split-3 PA >= 10, pivot2 = the season's top 288 by split-1 PA; weight =
+    # his split-3 PA. A player-season with a 0 denominator has no rate and is
+    # left out. Each family is level-matched against its sim-only lines, then
+    # every line is fitted again on the sim points plus the real points.
+    if real:
+        seasons = []
+        for s in real:
+            h = s["hitters"]
+            q1, _ = group_sum(s["bat"], "player_id", HIT_FIELDS, where=lambda r: r.get("split_id") == 3)
+            v1 = sorted(i for i, a in q1.items() if a["pa"] >= 10 and i in h)
+            q2, _ = group_sum(s["bat"], "player_id", HIT_FIELDS, where=lambda r: r.get("split_id") == 1)
+            v1s = set(v1)
+            v2 = [i for i in sorted(q2, key=lambda i: (-q2[i]["pa"], i))[:288] if i in v1s]
+            seasons.append((h, q1, v1, q2, v2))
+        real_pts = {}
+
+        def pool(labels, xcol, yfn, pivot):
+            segs = [(simpts[l][2], out[l]) for l in labels]
+            xbase = simpts[labels[0]][1]
+            fam = []
+            for h, q1, v1, q2, v2 in seasons:
+                raw = []
+                for i in (v1 if pivot == 1 else v2):
+                    r = h[i].get(xcol)
+                    if not isinstance(r, (int, float)):
+                        continue
+                    try:
+                        y = yfn((q1 if pivot == 1 else q2)[i])
+                    except ZeroDivisionError:
+                        continue
+                    raw.append((r, y, q1[i]["pa"]))
+                fam += _level_match(raw, segs, xbase)
+            for l in labels:
+                extra = [(x, y, w) for r, x, y, w in fam if simpts[l][2](r)]
+                if extra:
+                    out[l] = wls(simpts[l][0] + extra)
+            real_pts[labels[0]] = [(r, y, w) for r, _, y, w in fam]
+
+        pool(["hEYE", "lEye"],     "EYE vR", ubb,   1)
+        pool(["hPOW", "lPOW"],     "POW vR", hrp,   1)
+        pool(["hK's", "lK's"],     "K vR",   kp,    1)
+        pool(["hBABIP", "lBABIP"], "BA vR",  babip, 1)
+        pool(["hGAP", "lGAP"],     "GAP vR", xbh,   1)
+        pool(["hSPE", "lSPE"],     "SPE",    trip,  1)
+        pool(["hSBA"], "STE", sba,      2)
+        pool(["SB%"],  "STE", sbpct,    2)
+        pool(["UBR"],  "RUN", ubr_rate, 2)
+        # for hitter_tails_fit.py: {hi label: [(rating, y, weight)]}, y as above
+        out["_real_pts"] = real_pts
+        out["_real_pa"] = sum(q1[i]["pa"] for _, q1, v1, _, _ in seasons for i in v1)
+        out["_sim_pa"] = sum(p1[i]["pa"] for i in vis1)
     return out
 
 # ---------------------------------------------------------------- pitching
@@ -325,7 +426,7 @@ def pitch_anchors(league):
     return out
 
 
-def pitching(pit_rows, pitchers, role, anchors):
+def pitching(pit_rows, pitchers, role, anchors, real=None):
     if role == "SP":
         agg, _ = group_sum(pit_rows, "player_id", PIT_FIELDS, where=lambda r: r.get("split_id") == 1)
         vis = sorted(i for i, a in agg.items() if a["gs"] >= 250)
@@ -342,32 +443,83 @@ def pitching(pit_rows, pitchers, role, anchors):
     def sba(a):   return _div(a["sb"] + a["cs"], a["bb"] + a["hp"] + a["sa"])
     def sbp(a):   return _div(a["sb"], a["sb"] + a["cs"])
 
+    def xbase_of(xcol):
+        # audit B12: centre on the anchor the sheet subtracts, not the pivot mean
+        return anchors[xcol] if xcol in anchors else rating_mean(pitchers, vis, xcol)
+
     def block_pts(xcol, yfn, filt):
         xr = {i: pitchers[i][xcol] for i in pitchers if isinstance(pitchers[i].get(xcol), (int, float))}
-        # audit B12: centre on the anchor the sheet subtracts, not the pivot mean
-        xbase = anchors[xcol] if xcol in anchors else rating_mean(pitchers, vis, xcol)
+        xbase = xbase_of(xcol)
         ybase = yfn(gt)
         return [(xr[i] - xbase, yfn(agg[i]) - ybase, agg[i]["bf"])
                 for i in vis if i in xr and filt(xr[i])]
 
-    def block(xcol, yfn, filt):
-        return wls(block_pts(xcol, yfn, filt))
+    ge50, lt50, whole, every = (lambda x: x >= 50), (lambda x: x < 50), (lambda x: x >= 20), (lambda x: True)
+    # (rating column, rate, [(label, rating filter)]) - one family per rate
+    families = [
+        ("CON vR",    ubb,   [("hCON", ge50), ("lCON", lt50)]),
+        ("HRR vR",    hrp,   [("hHRR", ge50), ("lHRR", lt50)]),
+        ("STU vR",    kp,    [("hSTU", ge50), ("lSTU", lt50)]),
+        ("PBABIP vR", babip, [("hBABIP", whole)]),                      # >=20 = whole sample
+    ]
+    if role == "SP":  # SB%/SBA regressions are consumed from the SP sheet for both roles
+        families += [("HLD", sbp, [("SB%", every)]), ("HLD", sba, [("SBA", every)])]
 
-    out = {}
-    out["hCON"]   = block("CON vR",    ubb,   lambda x: x >= 50)
-    out["lCON"]   = block("CON vR",    ubb,   lambda x: x < 50)
-    out["hHRR"]   = block("HRR vR",    hrp,   lambda x: x >= 50)
-    out["lHRR"]   = block("HRR vR",    hrp,   lambda x: x < 50)
-    out["hSTU"]   = block("STU vR",    kp,    lambda x: x >= 50)
-    out["lSTU"]   = block("STU vR",    kp,    lambda x: x < 50)
-    out["hBABIP"] = block("PBABIP vR", babip, lambda x: x >= 20)   # >=20 = whole sample
+    out, simpts = {}, {}
+    for xcol, yfn, segs in families:
+        for label, filt in segs:
+            simpts[label] = block_pts(xcol, yfn, filt)
+            out[label] = wls(simpts[label])
     # audit B7: the workbook's lo-BABIP rows were byte-copies of the hi fit (its ">=20"
     # filter spans the whole sample). Emit the REAL lo-block points (x<50); compute_all
     # pools them across SP+RP before fitting — the SP lo pool alone is only ~10 players.
-    out["_lBABIP_pts"] = block_pts("PBABIP vR", babip, lambda x: x < 50)
-    if role == "SP":  # SB%/SBA regressions are consumed from the SP sheet for both roles
-        out["SB%"] = block("HLD", sbp, lambda x: True)
-        out["SBA"] = block("HLD", sba, lambda x: True)
+    out["_lBABIP_pts"] = block_pts("PBABIP vR", babip, lt50)
+
+    # ---- real seasons (real_pool.py). One point per pitcher-season, weight =
+    # his BF. SP = a season in which more than half his games were starts (all
+    # his split-1 rows, like the sim rule); RP = his rows with no start, the
+    # sim rule itself. A 0 denominator has no rate and is left out. Each family
+    # is level-matched against its sim-only lines, then every line is fitted
+    # again on the sim points plus the real points.
+    if real:
+        seasons = []
+        for s in real:
+            if role == "SP":
+                q, _ = group_sum(s["pit"], "player_id", PIT_FIELDS, where=lambda r: r.get("split_id") == 1)
+                v = sorted(i for i, a in q.items() if a["gs"] * 2 > a["g"] and i in s["pitchers"])
+            else:
+                q, _ = group_sum(s["pit"], "player_id", PIT_FIELDS,
+                                 where=lambda r: r.get("split_id") == 1 and r.get("gs") == 0)
+                v = sorted(i for i, a in q.items() if a["g"] >= 1 and i in s["pitchers"])
+            seasons.append((s["pitchers"], q, v))
+        real_pts = {}
+        for xcol, yfn, segs in families:
+            xbase = xbase_of(xcol)
+            sim_fits = [(filt, out[label]) for label, filt in segs]
+            fam = []
+            for pr, q, v in seasons:
+                raw = []
+                for i in v:
+                    r = pr[i].get(xcol)
+                    if not isinstance(r, (int, float)):
+                        continue
+                    try:
+                        y = yfn(q[i])
+                    except ZeroDivisionError:
+                        continue
+                    raw.append((r, y, q[i]["bf"]))
+                fam += _level_match(raw, sim_fits, xbase)
+            for label, filt in segs:
+                extra = [(x, y, w) for r, x, y, w in fam if filt(r)]
+                if extra:
+                    out[label] = wls(simpts[label] + extra)
+            real_pts[segs[0][0]] = [(r, y, w) for r, _, y, w in fam]
+            if xcol == "PBABIP vR":
+                out["_lBABIP_pts"] = out["_lBABIP_pts"] + [(x, y, w) for r, x, y, w in fam if lt50(r)]
+        # for scurve_fit.py: {hi label: [(rating, y, weight)]}, y = rate minus the sim Grand Total rate
+        out["_real_pts"] = real_pts
+        out["_real_bf"] = sum(q[i]["bf"] for _, q, v in seasons for i in v)
+        out["_sim_bf"] = sum(agg[i]["bf"] for i in vis)
     return out
 
 # ---------------------------------------------------------------- fielding
@@ -596,6 +748,21 @@ def add_fld_derived(fld):
     return fld
 
 
+def sim_version(clone_dir):
+    """The OOTP version that wrote this save (27.0 for OOTP 27), or None. Every save file
+    starts with 'OOTP' and one version byte (0x1a = 26, 0x1b = 27)."""
+    for name in ("world.dat", "players.dat", "teams.dat"):
+        try:
+            with open(os.path.join(clone_dir, name), "rb") as fh:
+                head = fh.read(8)
+        except OSError:
+            continue
+        i = head.find(b"OOTP")
+        if i >= 0 and len(head) > i + 4:
+            return float(head[i + 4])
+    return None
+
+
 def load_from_dumps(clone_dirs, ratings_dir, already_archived=None):
     """Pool the career dump CSVs of many clone leagues (each = one complete sample).
     Clones named in `already_archived` are skipped — their rows live in the archive CSVs
@@ -631,7 +798,14 @@ def load_from_dumps(clone_dirs, ratings_dir, already_archived=None):
         f = os.path.join(cdir, "players_career_fielding_stats.csv")
         if not (os.path.exists(b) and os.path.exists(p) and os.path.exists(f)):
             continue
-        bat += load_rows(b); pit += load_rows(p); fld += load_rows(f)
+        # sim_ver = the OOTP version of the sim, kept on every pile row so one version's
+        # sims can be dropped later (TGS still pools its OOTP 26 sims, user 2026-12-08)
+        ver = sim_version(d)
+        for path, pool in ((b, bat), (p, pit), (f, fld)):
+            rows = load_rows(path)
+            for r in rows:
+                r["sim_ver"] = ver
+            pool += rows
         used.append(os.path.basename(d))
     if skipped:
         print(f"  skipped incomplete clones: {', '.join(skipped)}")
@@ -679,6 +853,17 @@ def compute_all(csv_dir=None, dumps=None, ratings_dir=None, league=None):
     (audit B12). Only that league's own workbook is ever read."""
     bat, pit, fld = [], [], []
     hitters = pitchers = None
+    if dumps and (ratings_dir or csv_dir) and os.environ.get("TGS_NO_SIM_RATINGS") != "1":
+        # The ratings the sims ran with, saved from their own dump before any fit
+        # reads a ratings file (user rule, 2026-12-25; sim_ratings.py). Without
+        # this the stats came from each new sim and the ratings from one old export.
+        import glob as _glob
+        import sim_ratings
+        try:
+            sim_ratings.refresh(league, ratings_dir or csv_dir, sorted(_glob.glob(dumps)))
+        except Exception as e:      # noqa: BLE001  the fit goes on with the ratings files on disk
+            print(f"  !! SIM RATINGS: could not be saved ({type(e).__name__}: {e}); "
+                  f"the ratings files on disk are used")
     if csv_dir:
         if os.path.exists(os.path.join(csv_dir, "Batting.csv")):
             bat = load_rows(os.path.join(csv_dir, "Batting.csv"))
@@ -708,8 +893,19 @@ def compute_all(csv_dir=None, dumps=None, ratings_dir=None, league=None):
     compute_all.pooled = dict(bat=bat, pit=pit, fld=fld)   # archive keeps EVERY row
     bat_f, pit_f, fld_f = drop_partial_final_season(bat, pit, fld)
     anchors = pitch_anchors(league)
-    sp = pitching(pit_f, pitchers, "SP", anchors["SP"])
-    rp = pitching(pit_f, pitchers, "RP", anchors["RP"])
+    # the league's own finished OOTP 27 seasons (real_pool.py); [] when it has none
+    # A season that finished since the last run is saved into the pool first
+    # (its stat feeds are on disk once the metadata step has run).
+    import real_pool
+    if os.environ.get("TGS_NO_REAL") != "1":
+        try:
+            real_pool.build(league)
+        except Exception as e:      # noqa: BLE001  the fit goes on with the seasons already saved
+            print(f"  !! real seasons: a new season could not be saved ({type(e).__name__}: {e}); "
+                  f"the seasons saved before are used")
+    real = real_pool.load(league)
+    sp = pitching(pit_f, pitchers, "SP", anchors["SP"], real=real)
+    rp = pitching(pit_f, pitchers, "RP", anchors["RP"], real=real)
     # audit B7: fit the real lo-BABIP block from the pooled SP+RP x<50 points (per-role
     # pools are too thin — SP alone has ~10 lo players); both roles share the fit.
     lo_pts = sp.pop("_lBABIP_pts", []) + rp.pop("_lBABIP_pts", [])
@@ -718,8 +914,19 @@ def compute_all(csv_dir=None, dumps=None, ratings_dir=None, league=None):
         sp["lBABIP"] = lo_fit
         rp["lBABIP"] = lo_fit
         print(f"  lBABIP pooled fit: {len(lo_pts)} SP+RP points -> b={lo_fit[0]:.6g} m={lo_fit[1]:.6g}")
+    hit = hitting(bat_f, hitters, real=real)
+    if real:
+        share = lambda r, s: f"{r:,.0f} real vs {s:,.0f} sim ({100.0 * r / (r + s):.2f}% real)"
+        print(f"  real seasons in the pool: {', '.join(str(s['season']) for s in real)} (fielding stays sim only)")
+        print(f"    hitting PA vs RHP: {share(hit['_real_pa'], hit['_sim_pa'])}")
+        print(f"    SP BF: {share(sp['_real_bf'], sp['_sim_bf'])};  RP BF: {share(rp['_real_bf'], rp['_sim_bf'])}")
+    else:
+        print("  real seasons in the pool: none (sims only)")
+    for blk in (hit, sp, rp):       # working keys, not constants
+        for k in [k for k in blk if k.startswith("_")]:
+            del blk[k]
     res = {
-        "hitting": hitting(bat_f, hitters),
+        "hitting": hit,
         "pitching_sp": sp,
         "pitching_rp": rp,
         "fielding": fielding(fld_f, pit_f, hitters),
@@ -817,6 +1024,7 @@ def main():
             if not rows:
                 continue
             cols = list(rows[0].keys())
+            cols += [c for c in rows[-1] if c not in cols]   # new clone rows carry sim_ver
             tmp = os.path.join(a.archive_dir, name + ".csv.tmp")
             with open(tmp, "w", newline="", encoding="utf-8") as f:
                 w = csv.writer(f)

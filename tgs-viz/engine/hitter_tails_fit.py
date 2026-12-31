@@ -105,13 +105,19 @@ def build_pool(csv_dir):
                         where=lambda r: r.get("split_id") == 3)
     vis = sorted(i for i, a in p1.items() if a["pa"] >= 10)
     gt = C.totals(p1, vis, C.HIT_FIELDS)
-    return p1, vis, gt, hitters
+    # the league's real seasons (real_pool.py), as calibrate.py pooled them:
+    # {hi label: [(rating, rate minus the sim Grand Total rate, PA)]}, already
+    # level-matched to the sim pool. Empty when the league has none.
+    import real_pool
+    real = real_pool.load(os.path.basename(os.path.normpath(csv_dir)))
+    real_pts = C.hitting(bat, hitters, real=real).get("_real_pts", {}) if real else {}
+    return p1, vis, gt, hitters, real_pts
 
 
 def fit_league(league):
     csv_dir = os.path.join(HERE, "calib", league)
     consts = json.load(open(os.path.join(csv_dir, "constants-latest.json")))["hitting"]
-    p1, vis, gt, hitters = build_pool(csv_dir)
+    p1, vis, gt, hitters, real_pts = build_pool(csv_dir)
     fns = rate_fns()
 
     out = {"league": league,
@@ -120,7 +126,8 @@ def fit_league(league):
                      "(pivot1 pools, PA-weighted bucket means, anchored PAVA)",
            "support": list(SUPPORT), "blocks": {}}
 
-    print(f"=== {league} (pivot1 n={len(vis)}) ===")
+    n_real = len(real_pts.get("hPOW", []))
+    print(f"=== {league} (pivot1 n={len(vis)}" + (f", + {n_real} real player-seasons" if n_real else "") + ") ===")
     worst_fid = 0.0
     for blk, (xcol, (khi, klo), direction, regions) in BLOCKS.items():
         yfn = fns[blk]
@@ -135,9 +142,14 @@ def fit_league(league):
                 y = yfn(p1[i])
             except ZeroDivisionError:
                 if blk not in IFERROR0:
-                    raise
+                    # no rate (e.g. his only hits are home runs): left out,
+                    # like calibrate.py leaves him out of the same block
+                    continue
                 y = gtr
             pts.append((float(r), y, p1[i]["pa"]))
+        # real player-seasons, on the sim pool's level (bucket means and the
+        # fidelity refit below then see the same pool calibrate.py fitted)
+        pts += [(float(r), gtr + y, w) for r, y, w in real_pts.get(khi, [])]
 
         # pool fidelity: the two-segment WLS from THESE points must reproduce
         # constants-latest.json (proves the pool == the live fit pool)

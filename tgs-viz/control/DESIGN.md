@@ -522,14 +522,14 @@ Critic item 10 (the bat rescores TGS and BLM only, so RG keeps old odds and old 
 
 #### grind_tgs (Grind TGS.bat), group calibration, flags endless, drives_ootp, needs_excel_closed, heavy, writes_app_data; time "Runs until you stop it; about 75 minutes per cycle"
 
-Inputs: `ootp_ready` confirm, required in job mode: "OOTP 26 is open inside a league other than Baseline, and nothing else needs the mouse." `runs` text int 1-50, default 10, no console prompt.
+Inputs: `ootp_ready` confirm, required in job mode: "OOTP 27 is open inside a league other than \"baseline\", and nothing else needs the mouse." `runs` text int 1-14, default 10, no console prompt. The cap is `RUNS_FIT_27` (2026-12-11, user): OOTP 27's Load Game list fits 14 new clones, and a clone loads by a click on its row. `winsim.py` also cuts a batch to what fits by itself (`fit_names`; the saves already in the folder take rows), then the cycle recalibrates, deletes the spent saves and the next cycle goes on. `sim_tgs` and the OOTP 27 `sim_clones.<ID>` cards use the same cap; an OOTP 26 league keeps 1-50.
 
 ```
 gate (console: pause, Grind TGS.bat:22)
 loop from winsim (console: CYCLE echo, Grind TGS.bat:27-29)
 @py "ootp\winsim.py" --league TGS --runs {runs}                                     [stopafter] {nodata} drives_ootp; echo on fail: "  winsim reported a problem - recalibrating what finished, then stopping."
    (the data lock is taken here, before calibrate, and released at the end of the cycle: 7.5)
-@py "tgs-viz\engine\calibrate.py" --csv-dir "tgs-viz\engine\calib\TGS" --dumps "{saved_games:26}/*tgs*.lg" --ratings-dir "tgs-viz\engine\calib\TGS" --json "tgs-viz\engine\calib\TGS\constants-latest.json" --archive-dir "tgs-viz\engine\calib\TGS"   [fail]
+@py "tgs-viz\engine\calibrate.py" --csv-dir "tgs-viz\engine\calib\TGS" --dumps "{saved_games:27}/0tgs*.lg" --ratings-dir "tgs-viz\engine\calib\TGS" --json "tgs-viz\engine\calib\TGS\constants-latest.json" --archive-dir "tgs-viz\engine\calib\TGS"   [fail]
 excel_check "The Sheets TGS"
 @py "tgs-viz\ingest\sync_datapoints.py" --league TGS --calib "tgs-viz\engine\calib\TGS\constants-latest.json" --write --yes   [fail]
 @py "tgs-viz\engine\hitter_tails_fit.py" --league TGS          [fail]
@@ -539,28 +539,26 @@ excel_check "The Sheets TGS"
 @py "tgs-viz\engine\promote_scurves.py" --league TGS           [ignore]
 @py "tgs-viz\engine\extract_sheet.py" TGS                      [ignore]
 @py "tgs-viz\engine\extract_pitchers.py" TGS                   [ignore]
-@py "tgs-viz\engine\agecurve_fit.py" --league TGS --write      [ignore] {app}
+(no age curve step since 2026-12-11, user: it reran the engine on every saved TGS pull each cycle, 5.5 minutes,
+ for a curve the app does not use; every league runs on the DEV curve, src/lib/ageCurve.js. Grind BLM keeps its step.)
 @py "tgs-viz\engine\export_calibration.py" --league TGS --write   [ignore] {app}
 @py "tgs-viz\ingest\refresh.py" --statsplus --from-cache --league TGS --write   [fail] {app}
 @py "ootp\cleanup_clones.py" --league TGS --junk --yes         [ignore]
 end of cycle: if stopafter -> finish "stopped" (Grind TGS.bat:68-75, exit 1); else next cycle
 ```
-Default `{runs}` renders as `10` and `{saved_games:26}` as `C:/OOTP 26/data/saved_games`, so argv equals the bat (Grind TGS.bat:30, :38).
+Default `{runs}` renders as `10` and `{saved_games:27}` as `%USERPROFILE%/Documents/Out of the Park Developments/OOTP Baseball 27/saved_games` expanded, so argv equals the bat (Grind TGS.bat:30, :38).
 
 #### grind_blm (Grind BLM.bat)
 
-Same shape as grind_tgs (including `{nodata}` on winsim and `excel_check "The Sheets BLM"` before sync) with: `ootp_ready` text "OOTP 27 is open inside a league other than \"6\" ...", winsim `--league BLM --runs {runs}`, calibrate `--csv-dir "tgs-viz\engine\calib\BLM" --dumps "{saved_games:27}/0blm*.lg" --ratings-dir "tgs-viz\engine\calib\BLM" --json "tgs-viz\engine\calib\BLM\constants-latest.json" --archive-dir "tgs-viz\engine\calib\BLM"`, sync `--league BLM --calib "tgs-viz\engine\calib\BLM\constants-latest.json" --write --yes`, the three fits with `--league BLM` `[fail]`, then `scurve_fit.py --league BLM` `[ignore]` and NO promote step (Grind BLM.bat:51-54), `extract_sheet.py BLM`, `extract_pitchers.py BLM`, `agecurve_fit.py --league BLM --write`, `export_calibration.py --league BLM --write` (all `[ignore]`), `refresh.py --statsplus --from-cache --league BLM --slug blm --write` `[fail]`, `cleanup_clones.py --league BLM --junk --yes` `[ignore]`. `{saved_games:27}` renders as `%USERPROFILE%` expanded, identical to what cmd passes today.
+Same shape as grind_tgs (including `{nodata}` on winsim and `excel_check "The Sheets BLM"` before sync) with: `ootp_ready` text "OOTP 27 is open inside a league other than \"6\" ...", winsim `--league BLM --runs {runs}`, calibrate `--csv-dir "tgs-viz\engine\calib\BLM" --dumps "{saved_games:27}/0blm*.lg" --ratings-dir "tgs-viz\engine\calib\BLM" --json "tgs-viz\engine\calib\BLM\constants-latest.json" --archive-dir "tgs-viz\engine\calib\BLM"`, sync `--league BLM --calib "tgs-viz\engine\calib\BLM\constants-latest.json" --write --yes`, the three fits with `--league BLM` `[fail]`, then `scurve_fit.py --league BLM` `[ignore]` and NO promote step (Grind BLM.bat:51-54), `extract_sheet.py BLM`, `extract_pitchers.py BLM`, `agecurve_fit.py --league BLM --write` `{app}` (a step grind_tgs no longer has), `export_calibration.py --league BLM --write` (all `[ignore]`), `refresh.py --statsplus --from-cache --league BLM --slug blm --write` `[fail]`, `cleanup_clones.py --league BLM --junk --yes` `[ignore]`. `{saved_games:27}` renders as `%USERPROFILE%` expanded, identical to what cmd passes today.
 
-#### recalibrate_tgs (Recalibrate TGS.bat), group calibration, flags needs_excel_closed, writes_app_data; time "1 to 3 minutes plus your answers"
+#### recalibrate_tgs (Recalibrate TGS.bat), group calibration, flags needs_excel_closed, writes_app_data; time "1 to 3 minutes". It asks nothing (user, 2026-12-11): no preview/confirm on the sync or the cleanup, in both modes.
 
 ```
 gate (console: pause :20; job: Start button only)
 @py "tgs-viz\engine\calibrate.py" ...TGS args as grind_tgs...                       [fail]
 excel_check "The Sheets TGS"
-@py "tgs-viz\ingest\sync_datapoints.py" --league TGS --calib "tgs-viz\engine\calib\TGS\constants-latest.json" --write   [fail]
-     job: preview  @py ...sync_datapoints.py --league TGS --calib "...constants-latest.json"
-          apply    @py ...sync_datapoints.py --league TGS --calib "...constants-latest.json" --write --yes
-          count_regex ^\s+(\d+) cell\(s\) will change ; question "Apply these changes to The Sheets TGS?"
+@py "tgs-viz\ingest\sync_datapoints.py" --league TGS --calib "tgs-viz\engine\calib\TGS\constants-latest.json" --write --yes   [fail]
 @py "tgs-viz\engine\hitter_tails_fit.py" --league TGS       [fail]
 @py "tgs-viz\engine\fielding_curves_fit.py" --league TGS    [fail]
 @py "tgs-viz\engine\currency_fit.py" --league TGS           [fail]
@@ -570,11 +568,7 @@ excel_check "The Sheets TGS"
 @py "tgs-viz\engine\extract_sheet.py" TGS                   [ignore]
 @py "tgs-viz\engine\extract_pitchers.py" TGS                [ignore]
 @py "tgs-viz\ingest\refresh.py" --statsplus --from-cache --league TGS --write   [fail] {app}
-@py "ootp\cleanup_clones.py" --league TGS --junk            [ignore]
-     job: preview  @py "ootp\cleanup_clones.py" --league TGS --junk --dry-run
-          apply    @py "ootp\cleanup_clones.py" --league TGS --junk --yes
-          count_regex will DELETE (\d+) clone league ; question "Delete these clone saves? Check the folder names above first."
-          The prompt's details are the preview lines, which name every folder (cleanup_clones.py:97-107).
+@py "ootp\cleanup_clones.py" --league TGS --junk --yes      [ignore]
 ```
 
 #### recalibrate_blm (Recalibrate BLM.bat), group season, flags network, needs_excel_closed, writes_app_data; time "A few minutes plus your SP/RP paste"
@@ -601,7 +595,11 @@ excel_check "The Sheets BLM"
 @py "tgs-viz\engine\extract_sheet.py" BLM                  [ignore]
 @py "tgs-viz\engine\extract_pitchers.py" BLM               [ignore]
 @py "tgs-viz\ingest\refresh.py" --statsplus --from-cache --league BLM --slug blm --write   [fail] {app}
-@py "ootp\cleanup_clones.py" --league BLM --junk           [ignore]   job: preview/confirm/apply as recalibrate_tgs
+@py "ootp\cleanup_clones.py" --league BLM --junk           [ignore]
+     job: preview  @py "ootp\cleanup_clones.py" --league BLM --junk --dry-run
+          apply    @py "ootp\cleanup_clones.py" --league BLM --junk --yes
+          count_regex will DELETE (\d+) clone league ; question "Delete these clone saves? Check the folder names above first."
+          The prompt's details are the preview lines, which name every folder (cleanup_clones.py:97-107).
 ```
 The bat expands `%INPUTS%`, `%META%`, `%CONST%` (:28-30); the registry writes the expanded paths.
 
@@ -615,7 +613,7 @@ gate (console: pause)
 gate paste_reminder (job text "Paste the MLB pitchers' 'SP Data' (as starter) and 'RP Data' (as reliever) into The Sheets TGS\25 Metadata.xlsx, save, and close Excel. No JPBO or KBO rows.")
 @py "tgs-viz\ingest\metadata_inputs.py" --league TGS --out "tgs-viz\engine\calib\TGS\metadata_inputs" --stage roles --accept-paste   [fail]
 @py "tgs-viz\engine\metadata_calibrate.py" --inputs-dir "tgs-viz\engine\calib\TGS\metadata_inputs" --json "tgs-viz\engine\calib\TGS\metadata-latest.json"   [fail]
-@py "tgs-viz\engine\calibrate.py" --csv-dir "tgs-viz\engine\calib\TGS" --dumps "{saved_games:26}/*tgs*.lg" --ratings-dir "tgs-viz\engine\calib\TGS" --json "tgs-viz\engine\calib\TGS\constants-latest.json" --archive-dir "tgs-viz\engine\calib\TGS"   [fail]
+@py "tgs-viz\engine\calibrate.py" --csv-dir "tgs-viz\engine\calib\TGS" --dumps "{saved_games:27}/0tgs*.lg" --ratings-dir "tgs-viz\engine\calib\TGS" --json "tgs-viz\engine\calib\TGS\constants-latest.json" --archive-dir "tgs-viz\engine\calib\TGS"   [fail]
 excel_check "The Sheets TGS"
 @py "tgs-viz\ingest\sync_datapoints.py" --league TGS --calib "tgs-viz\engine\calib\TGS\constants-latest.json" --metadata-calib "tgs-viz\engine\calib\TGS\metadata-latest.json" --write --yes   [fail]
 fit_steps TGS, export_calibration TGS {app}, extract_sheet / extract_pitchers TGS [ignore]
@@ -641,7 +639,9 @@ exists_check "tgs-viz\backtest\dump_vintages.py" (missing: echo :48, then fail)
 ```
 excel_check "The Sheets TGS"
 @py "tgs-viz\ingest\sync_datapoints.py" --league TGS --calib "tgs-viz\engine\calib\TGS\constants-latest.json" --write   [fail]
-     job: preview/confirm/apply (as recalibrate_tgs), question "Apply these changes to The Sheets TGS?"
+     job: preview  @py ...sync_datapoints.py --league TGS --calib "...constants-latest.json"
+          apply    @py ...sync_datapoints.py --league TGS --calib "...constants-latest.json" --write --yes
+          count_regex ^\s+(\d+) cell\(s\) will change ; question "Apply these changes to The Sheets TGS?"
 excel_check "The Sheets BLM"
 when exists "tgs-viz\engine\calib\BLM\metadata-latest.json":
 @py "tgs-viz\ingest\sync_datapoints.py" --league BLM --calib "tgs-viz\engine\calib\BLM\constants-latest.json" --metadata-calib "tgs-viz\engine\calib\BLM\metadata-latest.json" --write   [fail]
@@ -978,9 +978,10 @@ Console mode prints the banner and echo lines from the legacy bat, at the same p
 7. (2026-10-02) The dev signals headers (Get StatsPlus Ratings, Bank Dev Seasons, Get StatsPlus History) say "growth, gains and chances from the DEV grid, per 16-26 year old" (the age window is 16-26).
 8. (2026-10-02) Get StatsPlus History: "one 5-minute check job" becomes "one extra check job" (there is no fixed wait).
 9. (2026-10-02) Bank Dev Seasons step 2b also says it rebuilds the DEV age curve.
-10. (2026-10-02) Recalibrate TGS lists all five steps and "Takes 1 to 3 minutes plus your answers".
+10. (2026-10-02) Recalibrate TGS lists all five steps and "Takes 1 to 3 minutes".
 11. (2026-10-15) Sync Metadata's banner says both leagues re-push metadata-latest.json once Recalibrate BLM or Update TGS Metadata built it, and a league without one still uses its 25 Metadata.xlsx (sync_datapoints.py now reads that JSON on its own).
-Rules 7 to 11 are spelled out in tools/tests/test_bat_equivalence.py (ALLOWED).
+12. (2026-12-11) Recalibrate TGS asks nothing: banner step 2 says it writes the constants into the sheets, step 5 and the cleanup lines say it deletes the clone saves. Its sync and cleanup commands carry `--yes` (the legacy fixture and the backup bat carry it too).
+Rules 7 to 12 are spelled out in tools/tests/test_bat_equivalence.py (ALLOWED).
 
 New lines that print only when another task holds a lock (7.5), the archive is missing (7.3) or the user presses Ctrl+C (6.4) are not text changes: they never print on a plain run.
 
@@ -1433,6 +1434,7 @@ Paths are relative to `tgs-viz/public/data/`. `<LG>` must match `^[A-Za-z0-9_-]{
 | `dev_rating_odds.json` | null | `odds` |
 | `<LG>/age_curve.json` | `<LG>`, but null when `<LG>` is `DEV` (ageCurve.js:18 makes DEV's curve every league's curve) | `age_curve` |
 | `<LG>/rating_trends.json` | `<LG>` | `trends` |
+| `<LG>/risers.json` (backtest/risers.py, the Risers page) | `<LG>` | `trends` |
 | `<LG>/calibration.json` | `<LG>` | `calibration` |
 | `<LG>/park_lineup_values.json` | `<LG>` | `series` |
 | `<LG>/` one of: hitters, pitchers, hitters_park, pitchers_park, hitters_draft, pitchers_draft, hitters_draft_park, pitchers_draft_park, hitters_draft_all, pitchers_draft_all, hitters_draft_all_park, pitchers_draft_all_park, draft_picks, iafa, r5, parks, park_list, metadata, market_fit, dev_signals, dev_ml (`.json`) | `<LG>` | `players` |

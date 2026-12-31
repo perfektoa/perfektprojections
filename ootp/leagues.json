@@ -8,13 +8,13 @@
     "workbook": "The Sheets BLM/25 Regressions.xlsx"
   },
   "TGS": {
-    "game": "26",
-    "master": "Baseline",
+    "game": "27",
+    "master": "baseline",
     "prefix": "0tgs",
     "start_year": 2016,
     "target_year": 2026,
     "workbook": "The Sheets TGS/25 Regressions.xlsx",
-    "note": "New pristine OOTP 26 baseline 'Baseline.lg' (old one renamed 1Baseline). If this baseline has DIFFERENT players than the existing TGS regressions, it is a fresh dataset - see ingester player-id check. When TGS moves to OOTP 27+: set game to the new version and master to a fresh pristine TGS baseline there."
+    "note": "OOTP 27 since 2026-12-08: pristine master 'baseline.lg' in the OOTP 27 saved_games (same roster file as the old OOTP 26 Baseline, same player IDs). Clones are 0tgsNN."
   },
   "DEV": {
     "game": "27",

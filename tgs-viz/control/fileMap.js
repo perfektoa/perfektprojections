@@ -10,12 +10,13 @@ const PLAYER_FILES = new Set([
   'hitters_draft', 'pitchers_draft', 'hitters_draft_park', 'pitchers_draft_park',
   'hitters_draft_all', 'pitchers_draft_all', 'hitters_draft_all_park', 'pitchers_draft_all_park',
   'draft_picks', 'iafa', 'r5', 'parks', 'park_list', 'metadata', 'market_fit',
-  'dev_signals', 'dev_ml', 'draft_value', 'fa_demands',
+  'dev_signals', 'dev_ml', 'draft_value', 'fa_demands', 'pot_jumps',
 ].map((n) => n + '.json'))
 
 const LEAGUE_FILES = {
   'age_curve.json': 'age_curve',
   'rating_trends.json': 'trends',
+  'risers.json': 'trends',            // backtest/risers.py: the Risers page follows the trends refresh
   'calibration.json': 'calibration',
   'park_lineup_values.json': 'series',
 }

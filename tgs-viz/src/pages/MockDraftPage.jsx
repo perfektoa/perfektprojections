@@ -3,8 +3,8 @@ import { usePlayersWithFV, usePlayersWithDraftFV } from '../hooks/usePlayerData'
 import PlayerDetail from '../components/PlayerDetail';
 import { useSelectedById } from '../hooks/useSelectedById';
 import { formatCellValue, getCellColorClass } from '../lib/columns';
-import { boardScores, boardWords } from '../lib/draftValue';
-import { useBoardWeights } from '../hooks/useBoardWeights';
+import { boardScores, boardWords, economyCut, economyWords } from '../lib/draftValue';
+import { useBoardWeights, useBoardEconomy } from '../hooks/useBoardWeights';
 
 /**
  * Mock Draft — the FULL class from the beginning (nobody removed), slotted into picks
@@ -16,7 +16,7 @@ import { useBoardWeights } from '../hooks/useBoardWeights';
  * Round/pick math is display-only; picks-per-round and rounds are editable so the same
  * page works for any league size or draft format.
  */
-export default function MockDraftPage({ hitters, pitchers, fullHitters, fullPitchers, picks, allHitters, allPitchers }) {
+export default function MockDraftPage({ hitters, pitchers, fullHitters, fullPitchers, picks, allHitters, allPitchers, winPrice = null }) {
   const [picksPerRound, setPicksPerRound] = useState(28);
   const [rounds, setRounds] = useState(35);
   const [viewRound, setViewRound] = useState('all'); // 'all' | round number | 'und'
@@ -52,7 +52,10 @@ export default function MockDraftPage({ hitters, pitchers, fullHitters, fullPitc
 
   // The Board score weights the user set on the Draft Board (saved in the browser).
   const [weights] = useBoardWeights();
-  const words = boardWords(weights);
+  // The economy setting from the Draft Board: demand taken off the Board score.
+  const [econ] = useBoardEconomy();
+  const econWords = economyWords(econ, winPrice);
+  const words = boardWords(weights) + (econWords ? `. ${econWords}` : '');
 
   const slotted = useMemo(() => {
     const players = [
@@ -65,7 +68,10 @@ export default function MockDraftPage({ hitters, pitchers, fullHitters, fullPitc
     // same as the Draft Board page; Draft FV breaks ties and stands in for a
     // league without the file.
     const scores = boardScores(players, weights);
-    for (const p of players) p._boardScore = scores.get(String(p.ID)) ?? null;
+    for (const p of players) {
+      const gross = scores.get(String(p.ID)) ?? null;
+      p._boardScore = gross === null ? null : gross - economyCut(p, econ, winPrice);
+    }
     players.sort((a, b) => {
       if (scores.size) {
         const w = (b._boardScore ?? -99) - (a._boardScore ?? -99);
@@ -112,7 +118,7 @@ export default function MockDraftPage({ hitters, pitchers, fullHitters, fullPitc
         : 'UND',
       _mockTeam: null,
     }));
-  }, [hittersWithDraftFV, pitchersWithDraftFV, picksPerRound, rounds, hasReal, realPicks, weights]);
+  }, [hittersWithDraftFV, pitchersWithDraftFV, picksPerRound, rounds, hasReal, realPicks, weights, econ, winPrice]);
 
   // Column sort — reorders the VIEW only; every player keeps his mock slot.
   const [sort, setSort] = useState({ key: '_overall', dir: 'asc' });
@@ -149,36 +155,57 @@ export default function MockDraftPage({ hitters, pitchers, fullHitters, fullPitc
   const undrafted = slotted.length - Math.min(slotted.length, slotCount);
 
   // Team draft grades (from-the-beginning view): how each club did, by OUR board.
-  // Value = Draft FV of the player taken minus the Draft FV our board had AT that
-  // overall pick (the player we would have slotted there). FV points, not slot
+  // Graded on the Board score, in wins (user, 2026-11-21: "we need a different
+  // way to do the draft team grades since we dont use exclusively draftfv"):
+  // the number that orders this page, so a club is judged on what the board says
+  // a pick is worth, not on Draft FV alone. A league with no draft value file has
+  // no Board score and is graded on Draft FV as before (gradeByBoard false).
+  // Value = Board wins of the player taken minus the Board wins our board had AT
+  // that overall pick (the player we would have slotted there). Wins, not slot
   // distance: late slots are hundreds of ranks apart but near-identical in talent,
   // so a round-12 "500-slot steal" is worth ~0 while a 2.07 taken 10th costs real
-  // points. Positive = better than our board expected at that pick.
+  // wins. Positive = better than our board expected at that pick.
+  const gradeByBoard = useMemo(() => slotted.some(p => Number.isFinite(p._boardScore)), [slotted]);
+  const gradeUnit = gradeByBoard ? 'Board wins' : 'Draft FV';
+  const gradeShort = gradeByBoard ? 'wins' : 'FV pts';
+  const gradeDp = gradeByBoard ? 1 : 0;
   const [gradeSort, setGradeSort] = useState('fv'); // fv | avg | value
   const [showGrades, setShowGrades] = useState(true);
   // Best value / biggest reach consider IMPACT picks only (user 2026-09-12): late
   // rounds are a lottery, so a pick qualifies only when something impactful was on
-  // the table at that slot — the player taken OR the player our board had there
-  // projects at or above league average at peak (ceiling >= 0 WAA, the two-way
-  // flag's bar). The totals still run over every pick.
+  // the table at that slot. On the Board score: the player taken OR the player our
+  // board had there is inside our first REACH_MAX_ROUND rounds (so the pick was
+  // made that early, or the man taken is that high on our board). On Draft FV (no
+  // Board score): either projects at or above league average at peak (ceiling >=
+  // 0 WAA, the two-way flag's bar). The totals still run over every pick.
   const REACH_MAX_ROUND = 5;
+  const impactSlots = hasReal
+    ? realPicks.filter(r => r.round <= REACH_MAX_ROUND).length
+    : picksPerRound * REACH_MAX_ROUND;
   const teamGrades = useMemo(() => {
     if (!useFull) return [];
     const by = new Map();
     const atSlot = (overall) => slotted[Math.min(Math.max(Math.round(overall), 1), slotted.length) - 1];
-    const fvOf = (row) => parseFloat(row?._draftRawFV) || 0;
-    const impact = (row) => (parseFloat(row?._draftCeilingWAA) || -Infinity) >= 0;
+    // null = no Board score for that row (his pick is left out of the grade)
+    const fvOf = (row) => (gradeByBoard
+      ? (Number.isFinite(row?._boardScore) ? row._boardScore : null)
+      : (parseFloat(row?._draftRawFV) || 0));
+    const impact = (row) => (gradeByBoard
+      ? Number.isFinite(row?._overall) && row._overall <= impactSlots
+      : (parseFloat(row?._draftCeilingWAA) || -Infinity) >= 0);
     for (const p of slotted) {
       const actual = parseFloat(p.DraftedOverall);
       if (!p.DraftedTeam || !Number.isFinite(actual)) continue;
       const boardPick = atSlot(actual);
       const fv = fvOf(p);
+      const had = fvOf(boardPick);
+      if (fv === null || had === null) continue;
       const t = by.get(p.DraftedTeam) || { team: p.DraftedTeam, picks: 0, fv: 0, mock: 0, value: 0, steal: null, reach: null };
-      const diff = Math.round((fv - fvOf(boardPick)) * 10) / 10;   // FV points vs our board at that pick
+      const diff = Math.round((fv - had) * 10) / 10;   // wins (or FV points) vs our board at that pick
       const pick = { name: p.Name, fv, actual, slot: p._slot, diff };
       t.picks += 1;
       t.fv += fv;
-      t.mock += fvOf(boardPick);
+      t.mock += had;
       t.value += diff;
       // best pick = best VALUE against our board, not the highest score (a 2.07 taken
       // 10th is a reach, not a best pick); reach = the worst value; impact picks only
@@ -194,7 +221,7 @@ export default function MockDraftPage({ hitters, pitchers, fullHitters, fullPitc
     const rows = [...by.values()].map(t => ({ ...t, avg: t.picks ? t.fv / t.picks : 0 }));
     const key = gradeSort === 'avg' ? 'avg' : gradeSort === 'value' ? 'value' : 'fv';
     return rows.sort((a, b) => b[key] - a[key]);
-  }, [slotted, useFull, gradeSort]);
+  }, [slotted, useFull, gradeSort, gradeByBoard, impactSlots]);
 
   const fvColor = (fv) => {
     if (fv >= 70) return '#8b5cf6';
@@ -211,8 +238,8 @@ export default function MockDraftPage({ hitters, pitchers, fullHitters, fullPitc
         <h1 className="text-xl font-bold text-white">Mock Draft</h1>
         <p className="text-xs text-slate-500">
           {useFull
-            ? 'the whole class from the beginning, in Draft FV order — "Actually" is where each drafted player really went'
-            : 'players still on the board, in Draft FV order — re-ranks as picks come in'}
+            ? `the whole class from the beginning, in ${gradeByBoard ? 'Board' : 'Draft FV'} order — "Actually" is where each drafted player really went`
+            : `players still on the board, in ${gradeByBoard ? 'Board' : 'Draft FV'} order — re-ranks as picks come in`}
           {' '}· {slotted.length} players · {slotCount} picks{hasReal ? ` (real draft order, ${roundCount} rounds)` : ''}
           {undrafted > 0 && ` · ${undrafted} undrafted`}
           {!hasFull && ' · full-class file not built yet — run a board update for the from-the-beginning view'}
@@ -269,15 +296,15 @@ export default function MockDraftPage({ hitters, pitchers, fullHitters, fullPitc
               <button onClick={() => setShowGrades(s => !s)} className="font-bold text-slate-200 flex items-center gap-1.5">
                 <span className="text-slate-500">{showGrades ? '▾' : '▸'}</span> Team draft grades
               </button>
-              <span className="text-slate-500">by our board · value = Draft FV taken minus the Draft FV our board had at that pick, summed · + = out-drafted the board</span>
+              <span className="text-slate-500">by our board · value = {gradeUnit} taken minus the {gradeUnit} our board had at that pick, summed · + = out-drafted the board</span>
 
               <label className="ml-auto flex items-center gap-1.5 text-slate-400">
                 Rank by
                 <select value={gradeSort} onChange={e => setGradeSort(e.target.value)}
                   className="py-0.5 px-1.5 bg-slate-800 border border-slate-600 rounded text-xs text-slate-200">
-                  <option value="fv">Total Draft FV</option>
-                  <option value="avg">Avg Draft FV</option>
-                  <option value="value">Value (FV pts)</option>
+                  <option value="fv">Total {gradeUnit}</option>
+                  <option value="avg">Avg {gradeUnit}</option>
+                  <option value="value">Value ({gradeShort})</option>
                 </select>
               </label>
             </div>
@@ -288,12 +315,12 @@ export default function MockDraftPage({ hitters, pitchers, fullHitters, fullPitc
                     <tr>
                       <th className="w-8">#</th><th>Team</th>
                       <th>Picks</th>
-                      <th title="Draft FV of the players the club actually took, summed">Actual FV</th>
-                      <th title="Draft FV our board had at those same picks, summed">Mock FV</th>
-                      <th>Avg FV</th>
-                      <th title="Sum over the club's picks of (Draft FV taken − Draft FV our board had at that overall pick), in FV points">Value (FV pts)</th>
-                      <th title="Most Draft FV gained over what our board had at that pick — impact picks only (the player taken or our board's player at that slot has a ceiling >= 0 WAA at peak)">Best value</th>
-                      <th title="Most Draft FV given up vs what our board had at that pick — impact picks in rounds 1-5 only (later picks are usually roster filler)">Biggest reach</th>
+                      <th title={`${gradeUnit} of the players the club actually took, summed. ${gradeByBoard ? words : ''}`}>Taken</th>
+                      <th title={`${gradeUnit} our board had at those same picks, summed`}>Our board</th>
+                      <th title={`${gradeUnit} per pick`}>Avg</th>
+                      <th title={`Sum over the club's picks of (${gradeUnit} taken − ${gradeUnit} our board had at that overall pick)`}>Value ({gradeShort})</th>
+                      <th title={`Most ${gradeUnit} gained over what our board had at that pick — impact picks only (${gradeByBoard ? `the pick, or the player on our board, is inside our first ${REACH_MAX_ROUND} rounds` : "the player taken or our board's player at that slot has a ceiling >= 0 WAA at peak"})`}>Best value</th>
+                      <th title={`Most ${gradeUnit} given up vs what our board had at that pick — impact picks in rounds 1-${REACH_MAX_ROUND} only (later picks are usually roster filler)`}>Biggest reach</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -302,8 +329,8 @@ export default function MockDraftPage({ hitters, pitchers, fullHitters, fullPitc
                         <td className="text-slate-500 font-mono">{i + 1}</td>
                         <td className="text-white font-medium">{t.team}</td>
                         <td>{t.picks}</td>
-                        <td className="font-bold">{t.fv.toFixed(0)}</td>
-                        <td className="text-slate-400">{t.mock.toFixed(0)}</td>
+                        <td className="font-bold">{t.fv.toFixed(gradeDp)}</td>
+                        <td className="text-slate-400">{t.mock.toFixed(gradeDp)}</td>
                         <td>{t.avg.toFixed(1)}</td>
                         <td className={t.value >= 0 ? 'text-green-400' : 'text-orange-400'}>{t.value > 0 ? '+' : ''}{t.value.toFixed(1)}</td>
                         <td className="text-slate-300 whitespace-nowrap">

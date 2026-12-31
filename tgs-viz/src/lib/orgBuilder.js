@@ -31,6 +31,7 @@ function ageFloorRank(age) {
 }
 
 import { optimizeRoster } from './rosterOptimizer.js';
+import { canStartMLBNow } from './starterRule.js';
 
 const num = (v) => {
   if (v === null || v === undefined || v === "" || v === "-") return null;
@@ -95,6 +96,8 @@ export function pitcherRole(p, { developmental = false } = {}) {
   // We'd rather a possible starter actually start; rotations fill chance
   // first downstream (chanceOf, user 2026-09-24), not on the relief line.
   if (developmental) return "SP";
+  // MLB context: fewer than two pitches at 40+ now = a reliever (starterRule.js).
+  if (!canStartMLBNow(p)) return "RP";
   // Established (MLB) context: play him where he projects best right now. A guy who
   // is genuinely better in short relief should be a reliever in the majors.
   const sp = num(p["WAA wtd"]), rp = num(p["WAA wtd RP"]);

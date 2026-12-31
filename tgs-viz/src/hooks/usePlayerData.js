@@ -11,6 +11,7 @@ import { loadRatingTrends } from '../lib/ratingTrends';
 import { applyDevSignals, fetchDevSignals } from '../lib/devSignals';
 import { applyDevMl, fetchDevMl, devMlStaleReason } from '../lib/devMl';
 import { applyDraftValue, fetchDraftValue, draftValueStaleReason } from '../lib/draftValue';
+import { applyPotJumps, fetchPotJumps } from '../lib/potJumps';
 import { loadAgeCurve, MEASURED_CURVE_LEAGUE } from '../lib/ageCurve';
 import { useDataVersion, useAnyDataVersion, registerInvalidator, changedFilesSince, currentTick } from '../lib/dataVersion';
 import { keysToFetch, mergeRaw } from '../lib/softMerge';
@@ -246,6 +247,14 @@ function buildFromRaw(raw, listKeys, league) {
       }
     }
   }
+  // Potential jumps in the recent pulls (backtest/pot_jumps.py): read from the
+  // ratings archive pull by pull, so no stale guard against dev_signals.
+  const potJumps = raw.potJumps || null;
+  if (potJumps) {
+    for (const key of DEV_SIGNAL_LISTS) {
+      results[key] = applyPotJumps(results[key], potJumps);
+    }
+  }
   return results;
 }
 
@@ -312,9 +321,10 @@ export function usePlayerData(league, parkMode = 'neutral', wantPlayers = true) 
               const res = await fetchObjectFile(`${base}/${key === 'metadata' ? 'metadata' : 'market_fit'}.json`);
               if (res.ok) fetched[key] = res.value;
               else failed.push(key);
-            } else if (key === 'devSignals' || key === 'devMl' || key === 'draftValue') {
+            } else if (key === 'devSignals' || key === 'devMl' || key === 'draftValue' || key === 'potJumps') {
               const v = key === 'devSignals' ? await fetchDevSignals(base)
                 : key === 'devMl' ? await fetchDevMl(base)
+                : key === 'potJumps' ? await fetchPotJumps(base)
                 : await fetchDraftValue(base);
               if (v) fetched[key] = v;
               else failed.push(key);
@@ -385,18 +395,20 @@ export function usePlayerData(league, parkMode = 'neutral', wantPlayers = true) 
         }
       }));
 
-      const [metadata, marketBank, devSignals, devMl, draftValue] = await Promise.all([
+      const [metadata, marketBank, devSignals, devMl, draftValue, potJumps] = await Promise.all([
         fetchObjectFile(`${base}/metadata.json`),
         fetchObjectFile(`${base}/market_fit.json`),
         fetchDevSignals(base),
         fetchDevMl(base),
         fetchDraftValue(base),
+        fetchPotJumps(base),
       ]);
       raw.metadata = metadata.value;
       raw.marketBank = marketBank.value;
       raw.devSignals = devSignals;
       raw.devMl = devMl;
       raw.draftValue = draftValue;
+      raw.potJumps = potJumps;
 
       if (!cancelled) {
         const results = buildFromRaw(raw, listKeys, league);

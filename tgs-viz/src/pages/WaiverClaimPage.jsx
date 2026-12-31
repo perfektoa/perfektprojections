@@ -27,6 +27,36 @@ function SummaryCard({ title, icon, children }) {
   );
 }
 
+// Sort keys: what each column sorts on. A missing value sorts last either way.
+const SORTS = {
+  status: (e) => e.status, name: (e) => e.name, pos: (e) => e.listedPos, age: (e) => e.age,
+  level: (e) => e.level, org: (e) => e.org, as: (e) => e.valuedAs, waa: (e) => e.waa,
+  sp: (e) => e.spWaa, rp: (e) => e.rpWaa, vor: (e) => e.vor, peak: (e) => e.expPeak,
+  fit: (e) => (e.fit ? e.fit.gain : null), salary: (e) => e.salary, svc: (e) => e.svcYears,
+};
+const TEXT_SORTS = new Set(['status', 'name', 'pos', 'level', 'org', 'as']);
+
+function sortEntries(entries, key, dir) {
+  const get = SORTS[key] || SORTS.vor;
+  const sign = dir === 'asc' ? 1 : -1;
+  return [...entries].sort((a, b) => {
+    const x = get(a), y = get(b);
+    const xn = x === null || x === undefined, yn = y === null || y === undefined;
+    if (xn || yn) return xn && yn ? 0 : xn ? 1 : -1;
+    return sign * (typeof x === 'string' ? x.localeCompare(y) : x - y);
+  });
+}
+
+function Th({ k, label, title, left, sort, onSort }) {
+  const on = sort.key === k;
+  return (
+    <th className={`${left ? 'text-left px-3' : 'text-right px-2'} py-2 cursor-pointer select-none hover:text-slate-300 ${on ? 'text-blue-400' : ''}`}
+      title={title} onClick={() => onSort(k)}>
+      {label}{on ? (sort.dir === 'asc' ? ' ▲' : ' ▼') : ''}
+    </th>
+  );
+}
+
 // The decision cell: does claiming him improve OUR roster, and who goes.
 function FitCell({ e }) {
   if (e.ownOrg) return <span className="text-slate-600">already ours</span>;
@@ -36,7 +66,7 @@ function FitCell({ e }) {
   const { gain, incumbent } = e.fit;
   return (
     <span className={gain > 0 ? 'text-emerald-400' : 'text-slate-500'}>
-      {gain > 0 ? '+' : ''}{fmt(gain)} <span className="text-slate-500">over {incumbent.name}</span>
+      {gain > 0 ? '+' : ''}{fmt(gain)} <span className="text-slate-500">over {incumbent.name}{e.isPitcher && e.fit.role ? ` (as ${e.fit.role.toUpperCase()})` : ''}</span>
     </span>
   );
 }
@@ -72,7 +102,21 @@ export default function WaiverClaimPage({ hitters, pitchers, league }) {
     [hitters, pitchers, league, org]
   );
 
-  const rows = onlyUpgrades ? board.entries.filter(e => e.fit && e.fit.improves) : board.entries;
+  // Bats / pitchers filter and click-to-sort (user, 2026-11-11: "why cant i
+  // sort it by waa or see what the waa is referring to"). Text columns start
+  // A to Z, number columns start high to low; a second click flips it.
+  const [show, setShow] = useState('all');
+  const [sort, setSort] = useState({ key: 'vor', dir: 'desc' });
+  const onSort = (k) => setSort((s) => (s.key === k
+    ? { key: k, dir: s.dir === 'asc' ? 'desc' : 'asc' }
+    : { key: k, dir: TEXT_SORTS.has(k) ? 'asc' : 'desc' }));
+  const rows = useMemo(() => {
+    let list = board.entries;
+    if (show === 'bats') list = list.filter((e) => !e.isPitcher);
+    if (show === 'pitchers') list = list.filter((e) => e.isPitcher);
+    if (onlyUpgrades) list = list.filter((e) => e.fit && e.fit.improves);
+    return sortEntries(list, sort.key, sort.dir);
+  }, [board, show, onlyUpgrades, sort]);
   const upgrades = board.entries.filter(e => e.fit && e.fit.improves).length;
   const aboveRepl = board.entries.filter(e => e.vor > 0).length;
   const inc = board.incumbents || {};
@@ -85,9 +129,9 @@ export default function WaiverClaimPage({ hitters, pitchers, league }) {
           <div>
             <h1 className="text-xl font-black text-white">Waiver &amp; DFA Claim Board</h1>
             <p className="text-xs text-slate-500">
-              Ranked by value above <span className="text-slate-300">org replacement</span> (next man up) — measured for {league}:
+              Click a column to sort. WAA is for the spot in the <span className="text-slate-300">As</span> column; pitchers also show both roles.
+              Above org repl adds the measured next-man-up bonus for {league}:
               bat {board.offsets.hitter} · SP {board.offsets.sp} · RP {board.offsets.rp} wins.
-              Value shown is WAA (vs average); the fit column prices him against the man he would push off.
             </p>
           </div>
         </div>
@@ -123,6 +167,14 @@ export default function WaiverClaimPage({ hitters, pitchers, league }) {
       </div>
 
       <div className="flex items-center gap-3 mb-2">
+        <div className="flex rounded-lg overflow-hidden border border-slate-700">
+          {[['all', 'All'], ['bats', 'Bats'], ['pitchers', 'Pitchers']].map(([k, label]) => (
+            <button key={k} onClick={() => setShow(k)}
+              className={`px-3 py-1 text-xs font-semibold ${show === k ? 'bg-blue-600 text-white' : 'bg-slate-800 text-slate-400 hover:text-slate-200'}`}>
+              {label}
+            </button>
+          ))}
+        </div>
         <label className="flex items-center gap-2 text-xs text-slate-400 cursor-pointer">
           <input type="checkbox" checked={onlyUpgrades} onChange={(e) => setOnlyUpgrades(e.target.checked)}
             className="accent-blue-500" />
@@ -135,23 +187,27 @@ export default function WaiverClaimPage({ hitters, pitchers, league }) {
         <table className="w-full text-xs">
           <thead className="bg-slate-900 text-slate-500 uppercase text-[10px] tracking-wider">
             <tr>
-              <th className="text-left px-3 py-2">Status</th>
-              <th className="text-left px-3 py-2">Player</th>
-              <th className="text-left px-2 py-2">Pos</th>
-              <th className="text-right px-2 py-2">Age</th>
-              <th className="text-left px-2 py-2">Lev</th>
-              <th className="text-left px-2 py-2">Org</th>
-              <th className="text-right px-2 py-2" title="value vs average, at the best spot he is eligible for">WAA</th>
-              <th className="text-right px-2 py-2" title="WAA plus the league's measured org (next-man-up) replacement offset">Above org repl</th>
-              <th className="text-left px-3 py-2">Claim verdict</th>
-              <th className="text-right px-2 py-2">Salary</th>
+              <Th k="status" label="Status" left sort={sort} onSort={onSort} />
+              <Th k="name" label="Player" left sort={sort} onSort={onSort} />
+              <Th k="pos" label="Pos" left sort={sort} onSort={onSort} title="his listed position" />
+              <Th k="age" label="Age" sort={sort} onSort={onSort} />
+              <Th k="level" label="Lev" left sort={sort} onSort={onSort} />
+              <Th k="org" label="Org" left sort={sort} onSort={onSort} />
+              <Th k="as" label="As" left sort={sort} onSort={onSort} title="the spot the WAA column is for: a hitter's best eligible position, or the pitcher role that is worth more" />
+              <Th k="waa" label="WAA" sort={sort} onSort={onSort} title="value vs average at the spot in the As column" />
+              <Th k="sp" label="SP WAA" sort={sort} onSort={onSort} title="pitchers: value vs average as a starter" />
+              <Th k="rp" label="RP WAA" sort={sort} onSort={onSort} title="pitchers: value vs average as a reliever" />
+              <Th k="vor" label="Above org repl" sort={sort} onSort={onSort} title="WAA plus the league's measured org (next-man-up) replacement offset for that role" />
+              <Th k="peak" label="Exp peak" sort={sort} onSort={onSort} title="expected peak WAA from the dev signals (ages 16 to 26 only)" />
+              <Th k="fit" label="Claim verdict" left sort={sort} onSort={onSort} />
+              <Th k="salary" label="Salary" sort={sort} onSort={onSort} />
               <th className="text-right px-2 py-2" title="contract year of total years">Ctr</th>
-              <th className="text-right px-2 py-2" title="MLB service years">Svc</th>
+              <Th k="svc" label="Svc" sort={sort} onSort={onSort} title="MLB service years" />
             </tr>
           </thead>
           <tbody>
             {rows.length === 0 && (
-              <tr><td colSpan={12} className="px-3 py-6 text-center text-slate-600">
+              <tr><td colSpan={16} className="px-3 py-6 text-center text-slate-600">
                 Nobody is on waivers or designated for assignment in {league} right now.
               </td></tr>
             )}
@@ -162,12 +218,16 @@ export default function WaiverClaimPage({ hitters, pitchers, league }) {
                   {e.name}
                   {e.onDL && <span className="ml-1.5 text-[10px] text-rose-400/80" title="on the disabled list right now">DL</span>}
                 </td>
-                <td className="px-2 py-1.5 text-slate-400">{e.pos || e.listedPos || '—'}</td>
+                <td className="px-2 py-1.5 text-slate-400">{e.listedPos || '—'}</td>
                 <td className="px-2 py-1.5 text-right text-slate-400 tabular-nums">{e.age ?? '—'}</td>
                 <td className="px-2 py-1.5 text-slate-500">{e.level || '—'}</td>
                 <td className="px-2 py-1.5 text-slate-500 truncate max-w-[150px]">{e.org || '—'}</td>
+                <td className="px-3 py-1.5 text-slate-300 font-semibold">{e.valuedAs || '—'}</td>
                 <td className={`px-2 py-1.5 text-right tabular-nums ${valColor(e.waa)}`}>{fmt(e.waa)}</td>
+                <td className={`px-2 py-1.5 text-right tabular-nums ${valColor(e.spWaa)}`}>{e.isPitcher ? fmt(e.spWaa) : ''}</td>
+                <td className={`px-2 py-1.5 text-right tabular-nums ${valColor(e.rpWaa)}`}>{e.isPitcher ? fmt(e.rpWaa) : ''}</td>
                 <td className={`px-2 py-1.5 text-right tabular-nums ${valColor(e.vor)}`}>{fmt(e.vor)}</td>
+                <td className={`px-2 py-1.5 text-right tabular-nums ${valColor(e.expPeak)}`}>{e.expPeak === null ? '' : fmt(e.expPeak)}</td>
                 <td className="px-3 py-1.5 whitespace-nowrap"><FitCell e={e} /></td>
                 <td className="px-2 py-1.5 text-right text-slate-400 tabular-nums">{e.salary === null ? '—' : formatMoney(e.salary)}</td>
                 <td className="px-2 py-1.5 text-right text-slate-500 tabular-nums">

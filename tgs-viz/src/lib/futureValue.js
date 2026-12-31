@@ -47,6 +47,7 @@
 // ============================================================
 
 import { replacementOffset } from './leagueCalib.js';
+import { starterValueCounts } from './starterRule.js';
 import { curveShape, GROWTH_END_AGE, PATH_END_AGE } from './ageCurve.js';
 
 export const FV_DEFAULTS = {
@@ -291,7 +292,11 @@ function getPlayerWAAValues(player) {
   let currentWAA = -Infinity;
   let offsetUsed = hOff;   // the role offset behind currentWAA (UI subtracts it for WAA display)
   let currentRole = 'hitter';
+  // A pitcher who cannot start in MLB now (starterRule.js) is valued on his
+  // reliever number today. The potential argmax below is not touched.
+  const spNow = starterValueCounts(player);
   for (const [col, off, role] of currentWAACols) {
+    if (role === 'sp' && !spNow) continue;
     const val = parseFloat(player[col]);
     if (!isNaN(val) && val + off > currentWAA) { currentWAA = val + off; offsetUsed = off; currentRole = role; }
   }

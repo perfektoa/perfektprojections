@@ -17,7 +17,12 @@ Hitters / Pitchers). Sources, per tab:
       Fielding_Ratings.csv  position players: ratings, height, total fielding IP
       SP_Ratings.csv / RP_Ratings.csv  the pitchers in your SP / RP paste, BF vs R / vs L
   your paste in 25 Metadata.xlsx (StatsPlus has no stats split by role):
-      SP_Data.csv / RP_Data.csv  <- tabs 'SP Data' / 'RP Data'
+      SP_Data.csv / RP_Data.csv  <- tabs 'SP Data' / 'RP Data', plus the
+      season line of each MLB pitcher in neither tab who pitched in one role
+      only (no starts = RP, every game a start = SP; one_role_absent). OOTP's
+      list drops retired pitchers. A pasted line of a pitcher with no MLB
+      pitching in the season is left out (OOTP's role split counts games the
+      season does not have). The workbook is not changed
 
 Stages (the Recalibrate bat runs them in order with a paste reminder between):
   --stage auto    the five API/pull tabs; ends with the reminder
@@ -34,7 +39,9 @@ Usage:
   python tgs-viz/ingest/sync_datapoints.py --league BLM --metadata-calib <json> --calib <constants> --write
 
 Season: the in-game date decides (Oct-Dec = this year's season, Jan-Mar = last
-year's); April-September refuses unless --allow-partial. --year overrides.
+year's). April-September builds this year's season only when every club has
+played a full schedule (regular_season_over: BLM's season ends on Sept 30);
+else it refuses unless --allow-partial. --year overrides.
 Exactness: every stat is the API value; IP is written in OOTP thirds notation
 so the port's DOLLARDE path matches the workbook; heights are the pull's cm
 rendered as feet-inches (what OOTP shows). Nothing is estimated.
@@ -132,15 +139,24 @@ def feet_inches(cm):
     return f"{inches // 12}' {inches % 12}\""
 
 
-def season_of(date_str, year_arg, allow_partial):
+def season_of(date_str, year_arg, allow_partial, over=None):
+    """The season to build. Oct-Dec = this year's, Jan-Mar = last year's.
+    April-September: this year's when over(year) says the regular season is
+    finished (a league whose season ends before October, like BLM on Sept 30),
+    else a stop. over(year) -> (True / False, words for the message)."""
     y, m = int(date_str[:4]), int(date_str[5:7])
     if year_arg:
         return year_arg
     if m <= 3:
         return y - 1
     if m <= 9 and not allow_partial:
-        sys.exit(f"in-game date {date_str}: the regular season is still running. "
-                 f"Run this after the season ends (October), or pass --year/--allow-partial.")
+        done, words = over(y) if over else (False, "")
+        if done:
+            print(f"  in-game date {date_str}: {words}, so the {y} regular season is over")
+            return y
+        sys.exit(f"in-game date {date_str}: the regular season is still running"
+                 + (f" ({words})" if words else "") + ". "
+                 f"Run this after the season ends, or pass --year/--allow-partial.")
     return y
 
 
@@ -237,16 +253,18 @@ def _is_player_id(v):
     return str(v).strip().isdigit() and int(str(v).strip()) > 0
 
 
-def write_workbook_tab(xlsx, tab, path):
+def write_workbook_tab(xlsx, tab, path, skip_ids=()):
     """Copy a pasted tab to CSV (values only; layout as pasted). Rows 1-2 are the
     banner and headers; below them only rows that start with a player id are kept
-    (single-table tabs). Side-by-side ratings tabs are copied whole."""
+    (single-table tabs), minus the players in skip_ids. Side-by-side ratings
+    tabs are copied whole."""
     from openpyxl import load_workbook
     wb = load_workbook(xlsx, read_only=True, data_only=True)
     ws = wb[tab]
     rows = list(ws.iter_rows(min_row=1, values_only=True))
     wb.close()
     single = tab in PASTE_TABS
+    skip = {str(s) for s in skip_ids}
     with open(path, "w", newline="", encoding="utf-8-sig") as f:
         w = csv.writer(f)
         for i, r in enumerate(rows):
@@ -256,6 +274,8 @@ def write_workbook_tab(xlsx, tab, path):
             if not r:
                 continue
             if single and i >= 2 and not _is_player_id(r[0]):
+                continue
+            if single and i >= 2 and skip and str(int(num(r[0]))) in skip:
                 continue
             w.writerow([cell(v) for v in r])
     return rows
@@ -335,6 +355,45 @@ def mlb_only(rows, league):
     if not foreign:
         return rows
     return [r for r in rows if str(r.get("league_id")) not in foreign]
+
+
+def club_games(rows, league):
+    """{club id: games its pitchers started} from an overall pitching feed, the
+    league's own clubs only. One start per club per game, so this is the
+    number of games the club has played."""
+    out = {}
+    for r in mlb_only(rows, league):
+        if str(r.get("split_id", "1")) != "1":
+            continue
+        t = r.get("team_id")
+        out[t] = out.get(t, 0) + int(num(r.get("gs")))
+    return out
+
+
+def regular_season_over(base, slug, league, year):
+    """(True / False, words). The regular season of `year` is over when every
+    club has played a full schedule: at least as many games as the fewest any
+    club played in the season before (the last finished one; its saved feed
+    .cache/metadata_<slug>_<year-1>/pit1.json, else StatsPlus). The calendar
+    month does not decide this: BLM's regular season ends on Sept 30."""
+    prev_path = os.path.join(HERE, ".cache", f"metadata_{slug}_{year - 1}", "pit1.json")
+    prev = None
+    if os.path.exists(prev_path):
+        try:
+            prev = json.load(open(prev_path, encoding="utf-8"))
+        except ValueError:
+            prev = None
+    if feed_problem("pit1", prev):
+        prev = S.fetch_pitching(base, year=year - 1, split=1)
+    full = club_games(prev, league) if not feed_problem("pit1", prev) else {}
+    now = S.fetch_pitching(base, year=year, split=1)
+    played = club_games(now, league) if not feed_problem("pit1", now) else {}
+    if not full or not played:
+        return False, f"the {year - 1} or {year} pitching could not be read to count the games played"
+    need, lo, hi = min(full.values()), min(played.values()), max(played.values())
+    if lo >= need:
+        return True, f"all {len(played)} clubs have played {lo if lo == hi else f'{lo} to {hi}'} games (a full schedule is {need})"
+    return False, f"clubs have played {lo if lo == hi else f'{lo} to {hi}'} of {need} games"
 
 
 def stop_refused(e, league):
@@ -639,6 +698,64 @@ def find_paste_season(base, slug, season, date, rec, sp, rp, refresh=False, leag
     return paste_season(season, rec, others), others
 
 
+# ---------------------------------------------------------------- pitchers the paste lacks
+
+def one_role_absent(st, absent):
+    """The pitchers with MLB innings in neither pasted tab, by what their
+    season totals say about the role:
+      sp     every game was a start: the season line is his as-starter line
+      rp     no starts: the season line is his as-reliever line
+      mixed  both roles: season totals cannot be split by role
+    OOTP's player list drops a pitcher who retired or left the league, so the
+    paste cannot hold him. For sp and rp the API line is exact; nothing is
+    estimated. Returns (sp, rp, mixed) ID lists, most batters faced first."""
+    sp, rp, mixed = [], [], []
+    for pid in sorted(absent, key=lambda p: -st["P"][p]["bf"]):
+        g, gs = st["P"][pid]["g"], st["P"][pid]["gs"]
+        (rp if gs <= 0 else sp if gs >= g else mixed).append(pid)
+    return sp, rp, mixed
+
+
+def last_known_names(league, ids):
+    """{pid: name} from the newest archive pull that lists each pitcher. A
+    pitcher who left the league is in no current pull; the ratings archive
+    still has his name. Empty when the archive is missing."""
+    import sqlite3
+    db = os.path.join(REPO, "tgs-viz", "backtest", "ratings_history.db")
+    if not ids or not os.path.exists(db):
+        return {}
+    out = {}
+    conn = sqlite3.connect(f"file:{db}?mode=ro", uri=True)
+    try:
+        for pid in ids:
+            row = conn.execute(
+                "SELECT r.name FROM ratings r JOIN pulls p ON p.pull_id = r.pull_id "
+                "WHERE p.league=? AND r.player_id IN (?, ?) "
+                "ORDER BY p.game_date DESC, p.pull_id DESC LIMIT 1",
+                (league, int(pid), str(pid))).fetchone()
+            if row and row[0]:
+                name = str(row[0])
+                out[pid] = name.title() if name.isupper() else name
+    except sqlite3.Error:
+        pass
+    finally:
+        conn.close()
+    return out
+
+
+def add_from_totals(path, hdr, st, ids, names):
+    """Append the season line of each pitcher in `ids` to a copied role tab
+    (path = SP_Data.csv / RP_Data.csv, hdr = the tab's pasted headers). Columns
+    the totals do not have (the workbook's helper columns) stay empty: the
+    readers recompute them. The workbook itself is not changed."""
+    line = {str(r[0]): dict(zip(PIT_HDR, r)) for r in st["pit"]}
+    with open(path, "a", newline="", encoding="utf-8") as f:
+        w = csv.writer(f)
+        for pid in ids:
+            src = dict(line[pid], Name=names.get(pid, line[pid]["Name"]))
+            w.writerow(["" if h is None else cell(src.get(str(h).strip())) for h in hdr])
+
+
 # ---------------------------------------------------------------- driver
 
 SEASON_END = "10-01"    # month-day: the regular season is over by this in-game day
@@ -707,7 +824,13 @@ def main():
         date = S.fetch_date(base)
     except S.StatsPlusRefused as e:
         stop_refused(e, a.league)
-    season = season_of(date, a.year, a.allow_partial)
+    def over(y):
+        try:
+            return regular_season_over(base, slug, a.league, y)
+        except S.StatsPlusRefused as e:
+            stop_refused(e, a.league)
+
+    season = season_of(date, a.year, a.allow_partial, over)
     pull_path = a.pull or season_end_pull(a.league, season) or os.path.join(HERE, ".cache", f"statsplus_{slug}.json")
     xlsx = a.workbook or os.path.join(REPO, LEAGUE_DIRS[a.league], "25 Metadata.xlsx")
     from_wb = {t.strip() for t in a.from_workbook.split(",") if t.strip()} | set(PASTE_TABS)
@@ -797,7 +920,9 @@ def main():
     # A paste of another season always stops (the Recalibrate task passes
     # --accept-paste). A few pitchers above their totals (OOTP's role split
     # counts playoff games), pitchers left out of both tabs and a few IDs with
-    # no MLB pitching are the user's call: --accept-paste takes them as they are.
+    # no MLB pitching are the user's call: --accept-paste goes on. Below, the
+    # lines with no MLB pitching are then left out, and the one-role pitchers
+    # in neither tab are added from the season totals.
     found, others = find_paste_season(base, slug, season, date, rec, (sp_rows, sp_hdr), (rp_rows, rp_hdr),
                                       a.refresh, league=a.league)
     decision = paste_decision(season, found, rec, a.accept_paste)
@@ -818,10 +943,44 @@ def main():
         sys.exit(f"  STOP for your OK: {len(rec['over'])} pitchers above their regular-season totals "
                  f"(playoff games in OOTP's role split), {len(rec['absent'])} with MLB innings in neither "
                  f"tab. Fix the paste, or rerun with --accept-paste to use it as it is.")
-    write_workbook_tab(xlsx, "SP Data", os.path.join(a.out, "SP_Data.csv"))
-    write_workbook_tab(xlsx, "RP Data", os.path.join(a.out, "RP_Data.csv"))
-    sp_ids = [str(int(num(r[sp_hdr.index("ID")]))) for r in sp_rows]
-    rp_ids = [str(int(num(r[rp_hdr.index("ID")]))) for r in rp_rows]
+    # A pasted line of a pitcher with no MLB pitching in the season is not MLB
+    # pitching: OOTP's role split counts a game the season does not have (a
+    # prospects game, BLM 2059). It is left out (user, 2026-12-08: "drop them").
+    drop = set(rec["unknown"])
+    if drop:
+        gone = []
+        for tag, hdr, rows in (("SP", sp_hdr, sp_rows), ("RP", rp_hdr, rp_rows)):
+            col = {h: i for i, h in enumerate(hdr)}
+            for r in rows:
+                if str(int(num(r[col["ID"]]))) in drop:
+                    nm = str(r[col["Name"]]) if "Name" in col and r[col["Name"]] else f"ID {int(num(r[col['ID']]))}"
+                    bf = f", {num(r[col['BF']]):g} BF" if "BF" in col else ""
+                    gone.append(f"{nm.title() if nm.isupper() else nm} ({tag}{bf})")
+        print(f"     left out: {len(gone)} pasted lines of pitchers with no MLB pitching in {season} "
+              f"(not MLB games): " + ", ".join(gone))
+    write_workbook_tab(xlsx, "SP Data", os.path.join(a.out, "SP_Data.csv"), skip_ids=drop)
+    write_workbook_tab(xlsx, "RP Data", os.path.join(a.out, "RP_Data.csv"), skip_ids=drop)
+    sp_ids = [p for p in (str(int(num(r[sp_hdr.index("ID")]))) for r in sp_rows) if p not in drop]
+    rp_ids = [p for p in (str(int(num(r[rp_hdr.index("ID")]))) for r in rp_rows) if p not in drop]
+    # A pitcher in neither tab who pitched in one role only: his season line is
+    # that role's line, so it is added from the API totals (one_role_absent).
+    add_sp, add_rp, mixed = one_role_absent(st, rec["absent"])
+    if rec["absent"]:
+        names = {str(r[0]): r[1] for r in st["pit"] if str(r[0]) in rec["absent"]}
+        names.update(last_known_names(a.league, [p for p, n in names.items() if n == f"ID {p}"]))
+        for fn, hdr, ids, why in (("SP_Data.csv", sp_hdr, add_sp, "every game was a start"),
+                                  ("RP_Data.csv", rp_hdr, add_rp, "no starts, so the whole season is relief")):
+            if not ids:
+                continue
+            add_from_totals(os.path.join(a.out, fn), hdr, st, ids, names)
+            print(f"     added to {fn} from the season totals ({why}): "
+                  + ", ".join(f"{names[p]} ({st['P'][p]['bf']:g} BF)" for p in ids))
+        for p in mixed:
+            d = st["P"][p]
+            print(f"     left out: {names[p]} ({d['g']:g} G, {d['gs']:g} GS, {d['bf']:g} BF) pitched in both "
+                  f"roles; season totals cannot be split. Paste his as-starter and as-reliever lines to count him.")
+        sp_ids += add_sp
+        rp_ids += add_rp
     for tab, ids in (("SP Ratings", sp_ids), ("RP Ratings", rp_ids)):
         fn = DERIVED_TABS[tab]
         if tab in from_wb:
@@ -833,8 +992,10 @@ def main():
         manifest["counts"].update({f"{tab.replace(' ', '_')}_vR": len(vr), f"{tab.replace(' ', '_')}_vL": len(vl)})
         print(f"  {fn}: vR {len(vr)} / vL {len(vl)} from the pull for your {tab.split()[0]} list "
               f"({len(ids)} pitchers; not in the pull: {len(miss)})")
-    manifest["counts"].update({"SP_Data": len(sp_rows), "RP_Data": len(rp_rows)})
+    manifest["counts"].update({"SP_Data": len(sp_ids), "RP_Data": len(rp_ids)})
+    manifest["left_out_no_mlb_pitching"] = sorted(drop)
     manifest["paste_check"] = {"exact": rec["ok"], "partial": len(rec["under"]), "absent": len(rec["absent"])}
+    manifest["added_from_totals"] = {"SP": add_sp, "RP": add_rp, "left_out_both_roles": mixed}
     json.dump(manifest, open(mpath, "w", encoding="utf-8"), indent=1)
     print(f"  wrote {a.out} (manifest.json has the counts)")
 

@@ -46,6 +46,7 @@
 // ============================================================
 
 import { leagueCalib } from './leagueCalib.js';
+import { canStartMLBNow } from './starterRule.js';
 
 const WAA_COLUMNS = {
   wtd: ['C WAA wtd', '1B WAA wtd', '2B WAA wtd', '3B WAA wtd', 'SS WAA wtd', 'LF WAA wtd', 'CF WAA wtd', 'RF WAA wtd', 'DH WAA wtd', 'Max WAA wtd'],
@@ -1058,12 +1059,14 @@ function callupUpgrades({ everydayStarters, startingPitchers, reliefPitchers, po
 // this removes players who are hurt RIGHT NOW so the roster is picked from healthy
 // bodies only. Missing fields = healthy (offline leagues carry no injury data).
 export function isInjured(p) {
-  // ONLY the DL flags mean "can't play". DLDays is a recovery-time countdown that can
-  // stay >0 after a player is activated (e.g. healed early / playing through it), so it
-  // must never gate the roster on its own — it's display info for players who ARE on the DL.
+  // On the DL, or hurt now and not on it (Injured = StatsPlus `injury_is_injured`;
+  // Brent Coltharp, TB/BLM, 2026-12-08: 29 days left, never put on the DL).
+  // NEVER use DLDays here. It is `dl_days_this_year`: days SPENT on the DL this
+  // season. A healthy player keeps it all year (Matt Thompson: 18, healthy), and
+  // gating on it hid 132 healthy BLM players for a few hours on 2026-12-08.
   if (p.OnDL === true || p.OnDL === 'Yes') return true;
   if (p.OnDL60 === true || p.OnDL60 === 'Yes') return true;
-  return false;
+  return p.Injured === true;
 }
 
 // Stable identity for a player across renders/pools. Prefer the real ID; fall back to
@@ -1379,7 +1382,9 @@ export function optimizeRoster(hitters, pitchers, options = {}) {
     // only a -0.35 RP line) out-rank real starters with mildly negative SP
     // lines and take a rotation slot. _canStart gates rotation eligibility;
     // spv stays 0 only for the aggregate bookkeeping of arms never selected.
-    const canStart = !isNaN(spWAA);
+    // canStartMLBNow (starterRule.js): fewer than two pitches at 40+ now = no
+    // rotation spot, whatever his starter line says (Merrigan, TB/BLM).
+    const canStart = !isNaN(spWAA) && canStartMLBNow(p);
     const spv = canStart ? spWAA : 0;
     // M5: role-specific WAR in the **ORG** (next-man-up) currency
     // (leagueCalib.js replacementOrg) — internal cut/keep only; the $ layer

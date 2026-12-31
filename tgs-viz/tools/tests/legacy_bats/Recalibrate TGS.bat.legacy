@@ -7,7 +7,7 @@ echo   RECALIBRATE TGS  -  clone sims  -^>  regression constants
 echo                      -^>  projection sheets  -^>  webapp data
 echo ------------------------------------------------------------
 echo   1. Computes every regression constant from the clone dumps
-echo      on disk (C:\OOTP 26\data\saved_games\*tgs*.lg).
+echo      in OOTP 27's saved_games (0tgs*.lg).
 echo      Incomplete clones are skipped automatically.
 echo   2. Shows you exactly what would change in the sheets and
 echo      asks before writing (timestamped .bak made first).
@@ -19,10 +19,10 @@ echo ============================================================
 echo.
 pause
 
-python "tgs-viz\engine\calibrate.py" --csv-dir "tgs-viz\engine\calib\TGS" --dumps "C:/OOTP 26/data/saved_games/*tgs*.lg" --ratings-dir "tgs-viz\engine\calib\TGS" --json "tgs-viz\engine\calib\TGS\constants-latest.json" --archive-dir "tgs-viz\engine\calib\TGS"
+python "tgs-viz\engine\calibrate.py" --csv-dir "tgs-viz\engine\calib\TGS" --dumps "%USERPROFILE%/Documents/Out of the Park Developments/OOTP Baseball 27/saved_games/0tgs*.lg" --ratings-dir "tgs-viz\engine\calib\TGS" --json "tgs-viz\engine\calib\TGS\constants-latest.json" --archive-dir "tgs-viz\engine\calib\TGS"
 if errorlevel 1 goto :fail
 
-python "tgs-viz\ingest\sync_datapoints.py" --league TGS --calib "tgs-viz\engine\calib\TGS\constants-latest.json" --write
+python "tgs-viz\ingest\sync_datapoints.py" --league TGS --calib "tgs-viz\engine\calib\TGS\constants-latest.json" --write --yes
 if errorlevel 1 goto :fail
 
 rem Phase B fitted layers (D4 hitter tails + D3 fielding curves) - refit from the
@@ -53,7 +53,7 @@ if errorlevel 1 goto :fail
 echo.
 echo   Clone data is archived - the clone leagues can be deleted now
 echo   (your real leagues are never touched; answer N to keep them).
-python "ootp\cleanup_clones.py" --league TGS --junk
+python "ootp\cleanup_clones.py" --league TGS --junk --yes
 
 echo.
 echo ============================================================

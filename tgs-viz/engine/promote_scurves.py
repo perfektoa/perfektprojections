@@ -1,25 +1,36 @@
 """
-promote_scurves.py — gate-checked, zero-touch S-curve promotion (grind-loop step).
+promote_scurves.py — zero-touch S-curve promotion (grind-loop step).
 
 scurve_fit.py refits the preview every recalibrate; this writes the live
-calib/<LG>/scurves.json from it and, for the leagues in PER_BLOCK_LEAGUES
-(BLM), chooses the curve PER BLOCK (role x SO/uBB/HR/HHR). Other leagues (TGS)
-keep the earlier all-or-nothing rule (legacy_promote). Always exits 0 so an
-automation loop never dies here.
+calib/<LG>/scurves.json from it and chooses the curve PER BLOCK
+(role x SO/uBB/HR/HHR), for every league. A block always gets THIS
+recalibrate's fit, as the S-curve or as the two-segment line. No curve from
+an earlier recalibrate is kept. Always exits 0 so an automation loop never
+dies here.
 
-Rule per block, on the REAL season (the preview's live_gate: every pitcher
-in the role's Data tab, both curves level-matched, bucket RMSE vs his actual
-season rate):
-  * S-curve when it is monotone AND its live RMSE beats the two-line's by
-    more than 5%;
-  * else the two-segment line, with the preview's twoline_offset so its
-    league level matches the live season.
+The judge is the REAL season (the preview's live_gate: every pitcher in the
+role's Data tab, both curves level-matched, bucket RMSE vs his actual season
+rate). A block that is not monotone takes the two-segment line.
+  * BLM (user, 2026-10-01): the S-curve only when its live RMSE beats the
+    two-line's by more than 5%.
+  * Every other league (TGS; user, 2026-12-25: "we need to make it not
+    reject the curve in situations like these"): the S-curve unless its live
+    RMSE is more than 5% worse than the two-line's.
+  * A block with no real-season points: BLM takes the two-line; the other
+    leagues let the sim buckets decide by the same 5% rule.
+
+Until 2026-12-25 TGS had an all-or-nothing rule on the sim buckets: one block
+more than 5% worse than the two-line there kept ALL the earlier live curves.
+On 2026-12-25 that kept curves fitted on the OOTP 26 ratings file after the
+sims' ratings moved to OOTP 27 (sim_ratings.py). On the same pile it would
+have failed the same 4 blocks on every later cycle, although the S-curve
+beats the two-line on the real season in each of them by 21% to 67%.
 
 scurves.json keeps both role keys. "blocks" holds only the S-curve blocks
 (pitchers.compute runs the two-segment line for a block missing there),
 "twoline_offsets" holds the level offset of every block, "curve" names the
-choice. A preview made before the live gate existed (no live_gate) leaves
-the current scurves.json as it is.
+choice. A preview made before the live gate existed (no live_gate key)
+leaves the current scurves.json as it is.
 
     python tgs-viz/engine/promote_scurves.py --league TGS
     python tgs-viz/engine/promote_scurves.py --league BLM --calib-dir <copy of calib/BLM>
@@ -33,51 +44,44 @@ import shutil
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 BLOCKS = ("SO", "uBB", "HR", "HHR")
-MARGIN = 0.05   # the S-curve must beat the two-line's live RMSE by more than this
-# Leagues that use the per-block rule (user, 2026-10-01, for BLM). Any other
-# league keeps the all-or-nothing archive-frame rule it had (legacy_promote)
-# until the user decides otherwise: TGS and BLM are separate leagues.
-PER_BLOCK_LEAGUES = {"BLM"}
+MARGIN = 0.05
+# Leagues where the S-curve must BEAT the two-line by more than MARGIN (user,
+# 2026-10-01, for BLM). Every other league keeps the S-curve unless it is more
+# than MARGIN WORSE (user, 2026-12-25, for TGS). TGS and BLM are separate
+# leagues: a rule of one is never copied to the other without the user.
+MUST_BEAT = {"BLM"}
 
 
-def legacy_promote(league, prev, prev_p, live_p):
-    """The earlier rule: promote the whole preview when every block is monotone
-    and its archive bucket RMSE is not more than 5% worse than the two-line's,
-    else keep the current live curves."""
-    fails = []
-    for role, rd in (prev.get("roles") or {}).items():
-        for blk, b in (rd.get("blocks") or {}).items():
-            if b.get("monotone_ok") is not True:
-                fails.append(f"{role}/{blk}: monotonicity")
-            sig, two = b.get("bucket_rmse_sigmoid"), b.get("bucket_rmse_twoline")
-            if sig is not None and two is not None and sig > two * 1.05:
-                fails.append(f"{role}/{blk}: sigmoid RMSE {sig:.4f} worse than two-line {two:.4f}")
-    if fails:
-        print(f"[scurve-promote {league}] KEPT the current live curves - preview failed gates:")
-        for f in fails:
-            print(f"    !! {f}")
-        print("    (projections keep the last good fit; nothing is broken. The next cycle refits.)")
-        return 0
-    if os.path.exists(live_p):
-        shutil.copy2(live_p, live_p + ".bak-" + time.strftime("%Y%m%d-%H%M%S"))
-    shutil.copy2(prev_p, live_p)
-    print(f"[scurve-promote {league}] gates passed - preview PROMOTED to live scurves.json")
-    return 0
-
-
-def choose(b):
+def choose(b, league):
     """('S-curve' | 'two-line', reason) for one preview block."""
     if b.get("monotone_ok") is not True:
         return "two-line", "S-curve not monotone"
     g = b.get("live_gate")
-    if not g:
+    if g:
+        s, t, what = g["rmse_sigmoid"], g["rmse_twoline"], "live RMSE"
+    elif league in MUST_BEAT:
         return "two-line", "no live-season points"
-    s, t = g["rmse_sigmoid"], g["rmse_twoline"]
+    else:
+        s, t, what = b.get("bucket_rmse_sigmoid"), b.get("bucket_rmse_twoline"), "sim RMSE (no live-season points)"
+        if s is None or t is None:
+            return "two-line", "no live-season points and no sim buckets"
     gain = 1.0 - s / t if t > 0 else 0.0
-    if s < (1.0 - MARGIN) * t:
-        return "S-curve", f"live RMSE {s:.5f} vs two-line {t:.5f} (S-curve {gain:+.1%})"
-    return "two-line", (f"live RMSE {s:.5f} vs two-line {t:.5f} (S-curve {gain:+.1%}, "
-                        f"needs more than {MARGIN:.0%})")
+    txt = f"{what} {s:.5f} vs two-line {t:.5f} (S-curve {gain:+.1%}"
+    if league in MUST_BEAT:
+        if s < (1.0 - MARGIN) * t:
+            return "S-curve", txt + ")"
+        return "two-line", txt + f", needs more than {MARGIN:.0%})"
+    if s <= (1.0 + MARGIN) * t:
+        return "S-curve", txt + ")"
+    return "two-line", txt + f", more than {MARGIN:.0%} worse)"
+
+
+def gate_text(league):
+    if league in MUST_BEAT:
+        return (f"per block on the live season: level-matched bucket RMSE, "
+                f"S-curve only when more than {MARGIN:.0%} better")
+    return (f"per block on the live season: level-matched bucket RMSE, "
+            f"S-curve unless more than {MARGIN:.0%} worse")
 
 
 def main():
@@ -89,8 +93,6 @@ def main():
         print(f"[scurve-promote {league}] no preview - nothing to do")
         return 0
     prev = json.load(open(prev_p, encoding="utf-8"))
-    if league not in PER_BLOCK_LEAGUES:
-        return legacy_promote(league, prev, prev_p, live_p)
     roles = prev.get("roles") or {}
     old = [f"{role}/{blk}" for role in ("SP", "RP")
            for blk, b in ((roles.get(role) or {}).get("blocks") or {}).items()
@@ -114,7 +116,7 @@ def main():
             b = blocks.get(blk)
             if b is None:
                 continue
-            curve, why = choose(b)
+            curve, why = choose(b, league)
             rd["curve"][blk] = curve
             if curve == "S-curve":
                 keep[blk] = b
@@ -126,8 +128,7 @@ def main():
             rd.pop("live_k_by_stu", None)
             rd.pop("k_gap_45_50", None)
     live["promoted_at"] = time.strftime("%Y-%m-%d %H:%M")
-    live["gate"] = (f"per block on the live season: level-matched bucket RMSE, "
-                    f"S-curve only when more than {MARGIN:.0%} better")
+    live["gate"] = gate_text(league)
 
     if os.path.exists(live_p):
         shutil.copy2(live_p, live_p + ".bak-" + time.strftime("%Y%m%d-%H%M%S"))

@@ -42,9 +42,36 @@ DEFAULT_CSV = {
 # ID is the join key; the rest is display fallback for anyone missing from the pull.
 KEEP = ("ID", "Name", "POS", "Age")
 
+R5_MIN = 0.8   # share of the export's players under contract for it to be the Rule 5 pool
+
 
 def _arg(flag, default=None):
     return sys.argv[sys.argv.index(flag) + 1] if flag in sys.argv else default
+
+
+def _pool_path(league):
+    """The league's FNAME export, when it holds the Rule 5 pool: most of its
+    players are under contract (Org set in the cached pull). OOTP names every
+    export off that screen the same way, so a fresh amateur-class export can
+    carry FNAME too (2026-10-31, TGS: the class export overwrote it); the class
+    is unsigned, so the pull tells them apart (ingest/draft.py applies the
+    mirror test). Without a cached pull, FNAME as before. None when the file is
+    the class, so r5.json is left alone."""
+    path = DEFAULT_CSV.get(league)
+    cache = os.path.join(HERE, ".cache", f"statsplus_{ST.slug(league)}.json")
+    if not path or not os.path.exists(path) or not os.path.exists(cache):
+        return path
+    with open(cache, encoding="utf-8") as fh:
+        signed = {str(r.get("ID")): str(r.get("Org") or "0").strip() not in ("0", "")
+                  for r in json.load(fh)}
+    with open(path, encoding="utf-8-sig", newline="") as fh:
+        ids = {str(r.get("ID") or "").strip() for r in csv.DictReader(fh)}
+    known = [i for i in ids if i in signed]
+    if known and sum(1 for i in known if signed[i]) / len(known) >= R5_MIN:
+        return path
+    print(f"R5 {league}: skipping {os.path.basename(path)}: its players are not under contract "
+          f"(an amateur class export, not the Rule 5 pool) - r5.json left as it is")
+    return None
 
 
 def load_pool(path):
@@ -68,11 +95,11 @@ def load_pool(path):
 def main():
     league = _arg("--league", "TGS")
     write = "--write" in sys.argv
-    path = _arg("--csv") or DEFAULT_CSV.get(league)
+    path = _arg("--csv") or _pool_path(league)
     pool = load_pool(path)
 
     if not pool:
-        print(f"R5 {league}: no export found at {path or '(none configured)'} — nothing to do")
+        print(f"R5 {league}: no Rule 5 export to read{f' at {path}' if path else ''} — nothing to do")
         return 0
 
     ids = {p["ID"] for p in pool}

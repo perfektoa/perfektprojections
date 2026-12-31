@@ -174,25 +174,43 @@ class Defaults(unittest.TestCase):
 
     def test_draft_export_groups(self):
         """Any major_league_baseball_draft_*.csv counts, newest first; a hitter
-        export and its pitcher partner form one group; the Rule 5 export and
-        other files are left out."""
-        import draft
+        export and its pitcher partner form one group; other files are left out.
+        A file named like the Rule 5 export counts too (OOTP gives a class export
+        the same name): the pull decides which group is this year's class, the
+        name does not (draft.py, 2026-10-31)."""
+        import draft, r5
         d = tempfile.mkdtemp()
         try:
             names = ["major_league_baseball_draft_pool_-_draft_pool_hitter_export.csv",
                      "major_league_baseball_draft_pool_-_draft_pool_pitcher_export.csv",
                      "major_league_baseball_draft_pool_-_draft_pool_default.csv",
                      "major_league_baseball_draft_list_fa_screen.csv",
-                     draft._r5.FNAME, "other.csv"]
+                     r5.FNAME, "other.csv"]
+            ids = {3: "ID\n3\n4\n", 4: "ID\n1\n2\n"}
             for i, n in enumerate(names):
                 p = os.path.join(d, n)
-                open(p, "w").close()
+                with open(p, "w") as fh:
+                    fh.write(ids.get(i, ""))
                 os.utime(p, (1_700_000_000 + i * 100, 1_700_000_000 + i * 100))
             with mock.patch.object(draft, "_pool_dir", return_value=d):
                 groups = draft._pool_groups("BLM")
             self.assertEqual([[os.path.basename(p) for p in g] for g in groups],
-                             [[names[3]], [names[2]], [names[1], names[0]]])
-            self.assertEqual([os.path.basename(p) for p in draft._pick_group(groups)], [names[3]])
+                             [[names[4]], [names[3]], [names[2]], [names[1], names[0]]])
+            # no pull index: the newest group present
+            self.assertEqual([os.path.basename(p) for p in draft._pick_group(groups)], [names[4]])
+            # its players are signed (a Rule 5 export or a past class): skipped
+            # for the next group, whose players are unsigned
+            signed = {"1": False, "2": False, "3": True, "4": True}
+            with contextlib.redirect_stdout(io.StringIO()):
+                got = draft._pick_group(groups, signed)
+            self.assertEqual([os.path.basename(p) for p in got], [names[3]])
+            # the same name with this year's class inside: taken
+            fresh = {"1": True, "2": True, "3": True, "4": True}
+            self.assertEqual([os.path.basename(p) for p in draft._pick_group(groups, fresh)],
+                             [names[4]])
+            # the pull knows none of the players: nothing qualifies
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(draft._pick_group(groups, {"9": True}), [])
             with mock.patch.object(draft, "_pool_dir", return_value=os.path.join(d, "missing")):
                 self.assertEqual(draft._pool_groups("BLM"), [])
             with mock.patch.object(draft, "_pool_dir", return_value=None):

@@ -656,8 +656,11 @@ The engine (`tgs-viz/engine/`) turns 20-80 ratings into full stat lines and wins
 - **Two-segment lines vs S-curves, per block.** The four pitching rate blocks (strikeouts from
   STU, unintentional walks from CON, home runs from HRR, BABIP from PBABIP) can also use a fitted
   logistic S-curve. For BLM the choice is per block and per role: the S-curve wins only when it is
-  monotone and beats the two-segment line's error on the real season by more than 5%. TGS uses an
-  all-or-nothing rule. Right now TGS runs S-curves on all four blocks; BLM runs them on starters'
+  monotone and beats the two-segment line's error on the real season by more than 5%. For TGS the
+  choice is also per block and per role, with the S-curve as the default: it stays unless it is
+  not monotone or more than 5% worse than the two-segment line on the real season. In both
+  leagues a block always uses the newest fit; no curve from an earlier recalibrate is kept.
+  Right now TGS runs S-curves on all four blocks; BLM runs them on starters'
   strikeouts and home runs and on relievers' walks, home runs and BABIP.
 - **Level matching.** Both curve types are shifted so the projected league rate over the live
   player population equals the league's actual rate for the season.

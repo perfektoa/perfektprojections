@@ -32,6 +32,20 @@ same 2016 state. (BLM pools 7 such runs, TGS 36.)
 clone a *spent* league (one that already has dumps) because that cannot reproduce the 2016
 cohort.
 
+## The ratings come from the same dump as the stats
+
+`calibrate.py` reads each clone's stats from its yearly dump. Since 2026-12-25 it reads the
+ratings from that dump too (`tgs-viz/engine/sim_ratings.py`) and saves them as
+`calib/<LG>/Hitters.csv` and `Pitchers.csv`. Before, those two files were one hand export, and
+the TGS one kept its OOTP 26 numbers after the league moved to OOTP 27.
+
+The master league must export the ratings. In its CSV export options turn on **show real
+player ratings** and **additional complete scouted ratings**. The dump then holds
+`players_scouted_ratings.csv`. Clones copy the setting. A dump with no ratings prints a
+`!! SIM RATINGS` line and the files on disk stay in use.
+
+Do not sim the master to get a dump: that spends it (see "Why clone every time").
+
 ## Setup (once per OOTP version)
 
 Versions are **auto-discovered** — a future OOTP 28/29 needs no code change:
@@ -42,9 +56,9 @@ python ootp/winsim.py --game 27 --list        # which leagues are pristine / spe
 ```
 
 Per-league config lives in `leagues.json` (game version, pristine master, clone prefix,
-start/target year; `workbook` is read only by the old `ingest_dumps.py`). Moving TGS to OOTP 27
-needs `leagues.json` (`game`, `master`), the OOTP 26 paths in `tgs-viz/tools/tasks.py` and TGS's
-`ootp_version` in the settings.
+start/target year; `workbook` is read only by the old `ingest_dumps.py`). Both leagues sim in
+OOTP 27: BLM clones the master `6`, TGS clones the master `baseline` (since 2026-12-08). A version
+move needs `leagues.json` (`game`, `master`) and the clone paths in `tgs-viz/tools/tasks.py`.
 
 ### Button templates (one-time, per OOTP version)
 
@@ -72,6 +86,14 @@ python ootp/winsim.py --league BLM --runs 3             # clone 6.lg -> the next
 ```
 Abort any time: slam the mouse into a screen corner (pyautogui FAILSAFE) or Ctrl-C.
 Ctrl-C stops winsim but **not** OOTP's in-flight sim.
+
+**Using the PC during a batch.** A sim needs no mouse while it runs (about 7 minutes a clone).
+The change to the next clone needs it for about 20 seconds. Since 2026-12-11 every click checks
+that the pointer stayed on the button. When a hand moved it, the script prints
+`the mouse moved under the click`, waits for the mouse to rest 1.5 s, and clicks again (it stops
+the batch after 5 minutes of a mouse that never rests). FILE -> Load Game gets 3 rounds of 5 tries,
+20 s apart, before the batch stops. A stop with a clean OOTP screen in `_diag_blocked.png` means
+the mouse or keyboard was in use, not a pop-up.
 
 ## Continuous mode (the DEV TESTS league)
 

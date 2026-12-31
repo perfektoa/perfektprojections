@@ -1329,6 +1329,9 @@ def export(db_path=DB_PATH, leagues=None, hist_pulls=6, mover_windows=(1, 3, 5),
             # d = real date, s = source, g = in-game date (the list order)
             "pulls": [{"d": p[1], "s": p[3], "g": gdate.get(p[0])} for p in pulls],
             "cols": ALL_COLS,
+            # the columns movers() counts: the app scores one org's movers from
+            # "players" with the same list (src/lib/ratingTrends.js moversFor)
+            "trend_cols": TREND_COLS,
             "players": {},
             "movers": {},
             "age_curves": {},

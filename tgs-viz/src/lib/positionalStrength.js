@@ -50,6 +50,7 @@ import {
   leagueOrgs,
 } from './rosterOptimizer.js';
 import { replacementOrgOffset } from './leagueCalib.js';
+import { canStartMLBNow } from './starterRule.js';
 
 // Lineup slots scored as bats, plus the two staff groups. `slots` is how many
 // bodies the group fields — 1 per lineup spot, and the optimizer's own 5 SP /
@@ -80,6 +81,7 @@ export const LENSES = {
     split: 'wtd',
     spCol: 'WAA wtd',
     rpCol: 'WAA wtd RP',
+    canStart: canStartMLBNow,   // two pitches at 40+ now (starterRule.js)
     inLens: (p) => (p.Lev || '') === 'MLB',
     note: 'current major-league club, weighted WAA',
   },
@@ -150,7 +152,7 @@ function armGroups(teamPitchers, lens, repl) {
   // Rotation eligibility = has an SP line (the engine's Starter rule); the
   // SP/RP label is not read, same as rosterOptimizer.
   const spSorted = scored
-    .filter(x => x.sp !== null)
+    .filter(x => x.sp !== null && (!lens.canStart || lens.canStart(x.p)))
     .sort((a, b) => b.sp - a.sp);
   const spIds = new Set(spSorted.slice(0, 5).map(x => _idOf(x.p)));
   const rpSorted = scored

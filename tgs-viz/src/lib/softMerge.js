@@ -14,6 +14,7 @@ export const OBJECT_FILES = {
   'dev_signals.json': 'devSignals',
   'dev_ml.json': 'devMl',
   'draft_value.json': 'draftValue',
+  'pot_jumps.json': 'potJumps',
 };
 export const OBJECT_KEYS = Object.values(OBJECT_FILES);
 

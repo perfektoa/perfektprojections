@@ -5,6 +5,7 @@ import {
 } from '../lib/orgBuilder';
 import { devAlreadyThere, devShareBasisWords, devIsMl, devMlWords, devMlRangeNote, fmtWaa } from '../lib/devSignals';
 import { PositionalStrengthCard } from '../components/PositionalStrength';
+import { FarmDepthCard } from '../components/FarmDepth';
 import { LEAGUE_TEAMS } from './TeamStandingsPage';
 import { usePlayerData, usePlayersWithFV } from '../hooks/usePlayerData';
 import { useAppConfig } from '../lib/controlApi';
@@ -390,6 +391,10 @@ export default function OrganizationPage({ hitters: hittersIn = [], pitchers: pi
               hitters={hitters} pitchers={pitchers}
               league={league} knownTeams={knownTeams} team={org}
             />
+          </div>
+
+          <div className="mb-5">
+            <FarmDepthCard hitters={hitters} pitchers={pitchers} league={league} team={org} />
           </div>
 
           <div className="space-y-3">

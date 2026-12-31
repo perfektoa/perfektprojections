@@ -145,12 +145,15 @@ export default function RosterOptimizerPage({ hitters, pitchers, metadata, leagu
       ...(blind.reliefPitchers || []).map(p => ({ p, slot: 'RP' })),
     ];
     return members.filter(m => isInjured(m.p)).map(({ p, slot }) => {
-      const dlDays = parseFloat(p.DLDays) || 0;
+      // InjuryDays = days LEFT on the injury. (DLDays is days already spent on
+      // the DL this season, so it is not shown here.)
+      const left = parseFloat(p.InjuryDays) || 0;
       const is60 = p.OnDL60 === true || p.OnDL60 === 'Yes';
+      const onDL = p.OnDL === true || p.OnDL === 'Yes';
       const key = playerKey(p);
       return {
         key, name: p.Name, slot,
-        status: (is60 ? '60-day' : 'DL') + (dlDays > 0 ? ` · ${Math.round(dlDays)}d` : ''),
+        status: (is60 ? '60-day' : onDL ? 'DL' : 'Hurt') + (left > 0 ? ` · ${Math.round(left)}d left` : ''),
         cleared: clearedSet.has(key),
       };
     });

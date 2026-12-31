@@ -29,6 +29,12 @@ set "INPUTS=tgs-viz\engine\calib\BLM\metadata_inputs"
 set "META=tgs-viz\engine\calib\BLM\metadata-latest.json"
 set "CONST=tgs-viz\engine\calib\BLM\constants-latest.json"
 echo.
+echo  --- 0. save the season: projection snapshot, then the season stats ---
+python "tgs-viz\backtest\snapshot_projections.py" --league BLM --slug blm --season-end --write
+if errorlevel 1 goto :fail
+python "tgs-viz\backtest\fetch_actuals.py" --league BLM --slug blm --write
+if errorlevel 1 goto :fail
+echo.
 echo  --- A1. metadata inputs from StatsPlus ---
 python "tgs-viz\ingest\metadata_inputs.py" --league BLM --out "%INPUTS%" --stage auto
 if errorlevel 1 goto :fail

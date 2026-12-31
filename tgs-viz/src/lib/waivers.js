@@ -25,6 +25,7 @@
  */
 
 import { replacementOrgOffset } from './leagueCalib.js';
+import { starterValueCounts } from './starterRule.js';
 import { getEligiblePositions } from './rosterOptimizer.js';
 import { contractAAV } from './marketValue.js';
 
@@ -71,7 +72,8 @@ function bestHitterSpot(p) {
  * his better role is worth.)
  */
 function bestPitcherSpot(p, league) {
-  const sp = num(p['WAA wtd']);
+  // Cannot start in MLB now = scored on his reliever number (starterRule.js).
+  const sp = starterValueCounts(p) ? num(p['WAA wtd']) : null;
   const rp = num(p['WAA wtd RP']);
   const spV = sp === null ? null : sp + replacementOrgOffset(league, 'sp');
   const rpV = rp === null ? null : rp + replacementOrgOffset(league, 'rp');
@@ -119,6 +121,12 @@ export function evaluateClaim(p, league) {
     onDL: isFlag(p.OnDL) || isFlag(p.OnDL60),
     waa,                                   // display currency (vs average)
     vor,                                   // value above ORG replacement
+    // What `waa` is quoted for: a hitter's best eligible position, or the
+    // pitcher role he is scored in (which can differ from his listed POS).
+    valuedAs: pitcher ? (role ? role.toUpperCase() : null) : pos,
+    spWaa: pitcher ? num(p['WAA wtd']) : null,       // both pitcher roles, as shipped
+    rpWaa: pitcher ? num(p['WAA wtd RP']) : null,
+    expPeak: num(p.Dev_PeakP50),           // dev signals, ages 16-26 only
     salary: contractAAV(p),                // null when the row carries no deal
     contractYr: num(p.ContractYr),
     contractYrs: num(p.ContractYrs),
@@ -188,14 +196,24 @@ export function buildClaimBoard(hitters = [], pitchers = [], { league, org } = {
       rp: weakestIncumbent(roster, 'rp'),
     };
     for (const e of entries) {
-      const inc = e.role ? incumbents[e.role] : null;
       // Own DFA'd players are already ours — there is nothing to claim, and
       // pricing them against our own bench would be a made-up comparison.
       e.ownOrg = !!org && e.org === org;
-      e.fit = {
-        incumbent: inc && !e.ownOrg ? inc : null,
-        gain: inc && !e.ownOrg && e.waa !== null ? e.waa - inc.waa : null,
-      };
+      // A pitcher is tried in BOTH roles and keeps the better gain: a claim
+      // helps when he beats our weakest starter OR our weakest reliever. Pricing
+      // him only in his scored role hid Patrik Lichard (2026-11-11): scored as
+      // SP he was -0.14 against the rotation, while as RP he was +0.25 on the pen.
+      const tries = e.isPitcher
+        ? [['sp', e.spWaa], ['rp', e.rpWaa]]
+        : [[e.role, e.waa]];
+      let best = null;
+      for (const [role, waa] of tries) {
+        const inc = role ? incumbents[role] : null;
+        if (!inc || e.ownOrg || waa === null) continue;
+        const gain = waa - inc.waa;
+        if (!best || gain > best.gain) best = { incumbent: inc, gain, role };
+      }
+      e.fit = best || { incumbent: null, gain: null, role: null };
       e.fit.improves = e.fit.gain !== null && e.fit.gain > 0;
     }
   }

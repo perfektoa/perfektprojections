@@ -27,6 +27,7 @@ check('dev_rating_odds.json', () => assert.deepEqual(mapDataFile('dev_rating_odd
 for (const lg of ['TGS', 'BLM', 'RG', 'XY_1', 'a-b']) {
   check(`${lg} age_curve`, () => assert.deepEqual(mapDataFile(`${lg}/age_curve.json`), { league: lg, key: 'age_curve', file: `${lg}/age_curve.json` }))
   check(`${lg} trends`, () => assert.deepEqual(mapDataFile(`${lg}/rating_trends.json`), { league: lg, key: 'trends', file: `${lg}/rating_trends.json` }))
+  check(`${lg} risers`, () => assert.deepEqual(mapDataFile(`${lg}/risers.json`), { league: lg, key: 'trends', file: `${lg}/risers.json` }))
   check(`${lg} calibration`, () => assert.deepEqual(mapDataFile(`${lg}/calibration.json`), { league: lg, key: 'calibration', file: `${lg}/calibration.json` }))
   check(`${lg} series`, () => assert.deepEqual(mapDataFile(`${lg}/park_lineup_values.json`), { league: lg, key: 'series', file: `${lg}/park_lineup_values.json` }))
   for (const name of PLAYER) {

@@ -108,6 +108,16 @@ def main():
              EXIT_NETWORK)
     year = a.year or int(game_date[:4])
     complete = season_complete(game_date, year)
+    if not complete and int(game_date[:4]) == year and int(game_date[5:7]) >= 4:
+        # The calendar says "still running", but a league's season can end
+        # before October (BLM: Sept 30). Every club at a full schedule = over.
+        try:
+            import metadata_inputs as MI
+            complete, words = MI.regular_season_over(base, (a.slug or league.lower()).strip("/"), league, year)
+            if complete:
+                print(f"  in-game date {game_date}: {words}, so the {year} regular season is over")
+        except Exception as e:   # the calendar answer stands
+            print(f"  (full-schedule check not possible: {type(e).__name__}: {e})")
     print(f"[{league}] {base}  in-game date {game_date}  banking season {year}")
     if not complete and not a.allow_partial:
         # HARD RULE (user-set): the actuals folders hold COMPLETED seasons only.

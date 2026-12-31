@@ -1,5 +1,8 @@
-import React from 'react';
+import React, { useMemo } from 'react';
 import PlayerTable from '../components/PlayerTable';
+import DraftBars from '../components/DraftBars';
+import { useDraftBars } from '../hooks/useBoardWeights';
+import { passesDraftBars } from '../lib/draftBars';
 import PlayerDetail from '../components/PlayerDetail';
 import { HITTER_COLUMN_GROUPS } from '../lib/columns';
 import { usePlayersWithFV, usePlayersWithDraftFV, usePlayersWithG5FV, usePlayersWithHybridFV, useHittersWithMarketValue } from '../hooks/usePlayerData';
@@ -28,6 +31,12 @@ export default function HittersPage({ players, isDraft = false, isFA = false, is
   // The open card is kept by player ID and found again in the current rows, so
   // a data refresh or a park-basis switch shows the new numbers in the card.
   const { selected: selectedPlayer, select, clear } = useSelectedById({ hitter: finalPlayers });
+  // My rating bars (draftBars.js): on the draft sheet only, the switch hides
+  // every hitter who misses the user's rating bars.
+  const [bars, applyBars] = useDraftBars();
+  const shownPlayers = useMemo(
+    () => (isDraft && bars.on ? finalPlayers.filter(p => passesDraftBars(p, 'hitter', bars.bars)) : finalPlayers),
+    [finalPlayers, isDraft, bars]);
   const fit = marketRate?.pooled;
   const lowConfidence = marketRate?.lowConfidence;
   // A banked fit carries lowConfidence:false, so without this the stale line would show
@@ -36,11 +45,11 @@ export default function HittersPage({ players, isDraft = false, isFA = false, is
   const banked = marketRate?.provenance?.used === 'banked' ? marketRate.provenance : null;
 
   const defaultGroups = isIAFA
-    ? ['info', 'signing', 'value', 'draftValue']
+    ? ['info', 'signing', 'board', 'jump', 'value', 'draftValue']
     : isFA
     ? ['info', 'value', 'faDemand', 'marketCurrent']
     : isDraft
-    ? ['info', 'value', 'draftValue', 'runsSplit']
+    ? ['info', 'value', 'jump', 'draftValue', 'runsSplit']
     : ['info', 'value', 'runsSplit', 'offense'];
 
   return (
@@ -52,8 +61,13 @@ export default function HittersPage({ players, isDraft = false, isFA = false, is
               {isDraft ? 'Draft Hitters' : isIAFA ? 'International Amateur Hitters' : isR5 ? 'Rule 5 Hitters' : isFA ? 'Free Agent Hitters' : 'Hitters'}
             </h1>
             <p className="text-sm text-slate-400 mt-1">
-              {players.length} players | Toggle column groups to explore data | Click a player for details
+              {shownPlayers.length} players | Toggle column groups to explore data | Click a player for details
             </p>
+            {isDraft && (
+              <div className="mt-2 inline-flex">
+                <DraftBars setting={bars} onApply={applyBars} hidden={finalPlayers.length - shownPlayers.length} />
+              </div>
+            )}
           </div>
           {fit && fit.slope > 0 && (
             <div className="text-right">
@@ -75,12 +89,13 @@ export default function HittersPage({ players, isDraft = false, isFA = false, is
 
       <div className="flex-1 min-h-0">
         <PlayerTable
-          players={finalPlayers}
+          players={shownPlayers}
           columnGroups={HITTER_COLUMN_GROUPS}
           defaultActiveGroups={defaultGroups}
           onPlayerClick={(row) => select(row, 'hitter')}
           selectedPlayerId={selectedPlayer?.ID}
           maxRows={1000}
+          defaultSortKey={isIAFA ? '_boardScore' : null}
           positionViewMode
           storageKey={isIAFA ? 'iafa-hitters' : isR5 ? 'r5-hitters' : isFA ? 'fa-hitters' : isDraft ? 'draft-hitters' : 'hitters'}
         />

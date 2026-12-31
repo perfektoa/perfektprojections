@@ -391,8 +391,8 @@ T = {
         '  deletes the spent clone saves. Then it starts the next',
         '  cycle. No prompts, no manual steps, no leftovers.',
         '',
-        '  START STATE: OOTP 26 open INSIDE any league EXCEPT the',
-        '  Baseline master. Then hands off the mouse/keyboard.',
+        '  START STATE: OOTP 27 open INSIDE any league EXCEPT the',
+        '  master "baseline". Then hands off the mouse/keyboard.',
         '',
         {"console": '  STOP: close this window (or Ctrl+C). Every finished cycle',
          "job": '  STOP: press Stop after this cycle on the page. Every finished cycle'},
@@ -474,16 +474,16 @@ T = {
         '                     ->  projection sheets  ->  webapp data',
         '------------------------------------------------------------',
         '  1. Computes every regression constant from the clone dumps',
-        '     on disk (C:\\OOTP 26\\data\\saved_games\\*tgs*.lg).',
+        "     in OOTP 27's saved_games (0tgs*.lg).",
         '     Incomplete clones are skipped automatically.',
-        '  2. Shows you exactly what would change in the sheets and',
-        '     asks before writing (timestamped .bak made first).',
+        '  2. Writes the new constants into the sheets (timestamped',
+        '     .bak made first).',
         '  3. Refits the fitted layers and promotes the S-curves if',
         '     they pass their gates.',
         '  4. Rebuilds the Calibration page data and the webapp data',
         '     from the cached StatsPlus pull.',
-        '  5. Offers to delete the clone saves (their data is archived).',
-        '  No Excel needed. Takes 1 to 3 minutes plus your answers.',
+        '  5. Deletes the clone saves (their data is archived).',
+        '  No Excel needed. Takes 1 to 3 minutes.',
         '  (Sim more clones first with "4 - Sim TGS.bat" if you want',
         '   a bigger sample.)',
         '============================================================',
@@ -491,9 +491,8 @@ T = {
     ],
     'recal_tgs.cleanup': [
         '',
-        '  Clone data is archived - the clone leagues can be deleted now',
-        {"console": '  (your real leagues are never touched; answer N to keep them).',
-         "job": '  (your real leagues are never touched; press Keep to keep them).'},
+        '  Clone data is archived - deleting the clone leagues now',
+        '  (your real leagues are never touched).',
     ],
     'recal_tgs.ok': [
         '',
@@ -529,6 +528,10 @@ T = {
         '  It does not stop to ask. Running it means update everything.',
         '============================================================',
         '',
+    ],
+    'recal_blm.save': [
+        "",
+        " --- 0. save the season: projection snapshot, then the season stats ---",
     ],
     'recal_blm.a1': [
         '',
@@ -591,7 +594,7 @@ T = {
         '     The Sheets TGS\\25 Metadata.xlsx (StatsPlus has no stats',
         '     split by role). Your paste is used as it is.',
         '  B. REGRESSIONS = the TGS clone archive (plus any NEW complete',
-        "     clone sims in OOTP 26's saved_games, *tgs*.lg), stated at",
+        "     clone sims in OOTP 27's saved_games, 0tgs*.lg), stated at",
         '     the league-average ratings the metadata just moved. This',
         '     step never sims anything itself.',
         '  Then: moves both into The Sheet Hitters / Pitchers (backups made,',
@@ -863,15 +866,15 @@ T = {
     ],
     'o4.banner': [
         '============================================================',
-        '  SIM TGS  -  clones your Baseline league and auto-plays it',
+        '  SIM TGS  -  clones your baseline league and auto-plays it',
         '------------------------------------------------------------',
-        '  * Have OOTP 26 open INSIDE a league (any league EXCEPT the',
-        '    Baseline master - the tool needs FILE->Load Game, and the',
+        '  * Have OOTP 27 open INSIDE a league (any league EXCEPT the',
+        '    baseline master - the tool needs FILE->Load Game, and the',
         '    master must be closed so its files can be copied),',
         '    and NOT running as administrator',
         "    (if it is, the tool can't click it - see Claude's note).",
         '  * Runs 10 clones back-to-back (~10 seasons each, ~7-8 min',
-        '    per clone with the new Baseline). Edit --runs to change.',
+        '    per clone). Edit --runs to change.',
         '  * ABORT any time: slam the mouse into a screen corner.',
         '  * Do not touch the mouse/keyboard once it starts clicking.',
         '============================================================',
@@ -888,7 +891,7 @@ T = {
         '============================================================',
         '  TEST YEAR PICKER  (diagnostic - safe)',
         '------------------------------------------------------------',
-        '  Have OOTP 26 open with ANY league loaded (Baseline is fine',
+        '  Have OOTP 27 open with ANY league loaded (baseline is fine',
         '  to just LOOK at - this never sims or clicks AUTO-PLAY).',
         '  It opens Play -> Specified Date and tries to set the year,',
         '  then STOPS and saves screenshots for Claude.',
@@ -1052,6 +1055,8 @@ def replace_line(lines, old, new):
 
 WINSIM = r"ootp\winsim.py"
 CLEANUP = r"ootp\cleanup_clones.py"
+# TGS clone saves: OOTP 27, clones of the master "baseline" (ootp/leagues.json)
+TGS_DUMPS = "{saved_games:27}/0tgs*.lg"
 
 
 def script_of(argv):
@@ -1183,9 +1188,14 @@ def ootp_ready(text):
                default=False, modes=("job",))
 
 
-def runs_input(default=10):
-    return inp("runs", "text", "Clones per cycle", "How many clone leagues to sim (1 to 50).",
-               default=str(default), fmt="int", min=1, max=50)
+RUNS_FIT_27 = 14   # OOTP 27's Load Game list fits 14 new clones (ootp/buttons27/geometry.json);
+#                    winsim.py cuts a bigger batch itself (fit_names), this cap makes the box say so
+
+
+def runs_input(default=10, top=RUNS_FIT_27):
+    why = " OOTP 27's load list fits 14 at a time." if top == RUNS_FIT_27 else ""
+    return inp("runs", "text", "Clones per cycle", f"How many clone leagues to sim (1 to {top}).{why}",
+               default=str(min(default, top)), fmt="int", min=1, max=top)
 
 
 def say_choices(ids):
@@ -1522,8 +1532,8 @@ def extract_steps(lg, suffix=""):
 
 
 def t_grind(ST, lg):
-    ver = "26" if lg == "TGS" else "27"
-    dumps = "{saved_games:26}/*tgs*.lg" if lg == "TGS" else "{saved_games:27}/0blm*.lg"
+    ver = "27"
+    dumps = TGS_DUMPS if lg == "TGS" else "{saved_games:27}/0blm*.lg"
     key = "grind_tgs" if lg == "TGS" else "grind_blm"
     slug = ["--slug", "blm"] if lg == "BLM" else []
     const = rf"tgs-viz\engine\calib\{lg}\constants-latest.json"
@@ -1535,8 +1545,12 @@ def t_grind(ST, lg):
         excel_check("excel", f"The Sheets {lg}"),
         step("sync", f"Move the constants into The Sheets {lg}",
              py(SYNC, "--league", lg, "--calib", const, "--write", "--yes")),
-    ] + fit_steps(lg, promote=(lg == "TGS")) + extract_steps(lg) + [
+    ] + fit_steps(lg, promote=(lg == "TGS")) + extract_steps(lg) + ([] if lg == "TGS" else [
+        # Grind TGS has no age curve step (user, 2026-12-11): it reran the engine on
+        # every saved TGS pull each cycle (5.5 minutes) for a curve the app does not
+        # use (every league runs on the DEV curve, src/lib/ageCurve.js)
         step("agecurve", "Age curve", py(AGECURVE, "--league", lg, "--write"), "ignore", app=True),
+    ]) + [
         step("export_calibration", "Calibration page data", py(r"tgs-viz\engine\export_calibration.py", "--league", lg, "--write"),
              "ignore", app=True),
         step("refresh", "Rebuild the app data from the cached pull",
@@ -1546,7 +1560,7 @@ def t_grind(ST, lg):
     cycle = [s.replace("simming 10 clones (~100 seasons)", "simming {runs} clones (~{seasons} seasons)")
              for s in T[f"{key}.cycle"]]
     if lg == "TGS":
-        ready = "OOTP 26 is open inside a league other than Baseline, and nothing else needs the mouse."
+        ready = 'OOTP 27 is open inside a league other than "baseline", and nothing else needs the mouse.'
         stopped, fail = T["grind.stopped"], T["grind.fail"]
     else:
         ready = 'OOTP 27 is open inside a league other than "6", and nothing else needs the mouse.'
@@ -1565,31 +1579,49 @@ def t_grind(ST, lg):
 
 def t_recalibrate_tgs():
     const = r"tgs-viz\engine\calib\TGS\constants-latest.json"
-    sync = py(SYNC, "--league", "TGS", "--calib", const, "--write")
-    cleanup = py(CLEANUP, "--league", "TGS", "--junk")
+    # no questions (user, 2026-12-11): the sheets are written and the spent clone
+    # saves are deleted without a confirm, like Grind TGS does
+    sync = py(SYNC, "--league", "TGS", "--calib", const, "--write", "--yes")
+    cleanup = py(CLEANUP, "--league", "TGS", "--junk", "--yes")
     steps = [
         gate(),
-        step("calibrate", "Calibrate from the clone dumps", calibrate_argv("TGS", "{saved_games:26}/*tgs*.lg")),
+        step("calibrate", "Calibrate from the clone dumps", calibrate_argv("TGS", TGS_DUMPS)),
         excel_check("excel", "The Sheets TGS"),
-        step("sync", "Move the constants into The Sheets TGS", sync, job=sync_job(sync, "The Sheets TGS")),
+        step("sync", "Move the constants into The Sheets TGS", sync),
     ] + fit_steps("TGS") + [
         step("export_calibration", "Calibration page data",
              py(r"tgs-viz\engine\export_calibration.py", "--league", "TGS", "--write"), app=True),
     ] + extract_steps("TGS") + [
         step("refresh", "Rebuild the app data from the cached pull",
              py(REFRESH, "--statsplus", "--from-cache", "--league", "TGS", "--write"), app=True),
-        step("cleanup", "Delete the clone saves", cleanup, "ignore", echo=T["recal_tgs.cleanup"],
-             job=cleanup_job(cleanup)),
+        step("cleanup", "Delete the clone saves", cleanup, "ignore", echo=T["recal_tgs.cleanup"]),
     ]
     ok = replace_line(T["recal_tgs.ok"], T["recal_tgs.ok"][2], [
         "  Done. " + NO_RELOAD + " Your Excel sheets recalc with the", T["recal_tgs.ok"][2]])
     return task("recalibrate_tgs", "Recalibrate TGS",
                 "Computes the TGS regression constants from the clone sims on disk, moves them into The Sheets "
-                "TGS (you confirm the changes first), refits the fitted layers and rebuilds the app data.",
+                "TGS, refits the fitted layers, rebuilds the app data and deletes the spent clone saves. "
+                "It asks nothing.",
                 "calibration", steps, leagues=["TGS"], bat="Recalibrate TGS.bat", requires=["TGS"],
                 fl=flags(needs_excel_closed=True, writes_app_data=True, needs_archive=True),
-                locks=["clones.TGS"], time="1 to 3 minutes plus your answers", banner=T["recal_tgs.banner"],
+                locks=["clones.TGS"], time="1 to 3 minutes", banner=T["recal_tgs.banner"],
                 finish=fin("failfast", ok=ok, fail=T["recal.fail"], exit_ok=0, exit_fail=1))
+
+
+def save_season_steps(league):
+    """Save Season for one league, as the first commands of its season-end card
+    (user, 2026-12-08: "attached to the recalibrate"). The snapshot runs first:
+    the projections must be saved before the constants change. --season-end
+    skips it when this season's snapshot is already there, so a rerun after the
+    recalibration does not save the new projections as the season's snapshot."""
+    slug = ["--slug", "blm"] if league == "BLM" else []
+    return [
+        step("save_snapshot", "Save the season's projections",
+             py(r"tgs-viz\backtest\snapshot_projections.py", "--league", league, *slug, "--season-end", "--write"),
+             echo=T["recal_blm.save"]),
+        step("save_actuals", "Save the season's stats",
+             py(r"tgs-viz\backtest\fetch_actuals.py", "--league", league, *slug, "--write")),
+    ]
 
 
 def t_recalibrate_blm():
@@ -1600,6 +1632,7 @@ def t_recalibrate_blm():
     cleanup = py(CLEANUP, "--league", "BLM", "--junk")
     steps = [
         gate(),
+    ] + save_season_steps("BLM") + [
         step("metadata_auto", "Metadata inputs from StatsPlus",
              py(mi, "--league", "BLM", "--out", inputs_dir, "--stage", "auto"), echo=T["recal_blm.a1"]),
         gate("paste_reminder",
@@ -1628,7 +1661,7 @@ def t_recalibrate_blm():
     ]
     ok = T["recal_blm.ok"][:2] + ["  Done. " + NO_RELOAD] + T["recal_blm.ok"][2:]
     return task("recalibrate_blm", "Recalibrate BLM",
-                "Run this only after the BLM season ends: the metadata step refuses in game months 4 to 9. "
+                "Run this only after the BLM regular season ends: it refuses while clubs still have games to play. Saves the season first (projections and stats). "
                 "Builds the BLM metadata from StatsPlus and your SP/RP paste, recalibrates the regressions, "
                 "moves both into The Sheets BLM and rebuilds the app data.",
                 "season", steps, leagues=["BLM"], bat="Recalibrate BLM.bat", requires=["BLM"],
@@ -1648,6 +1681,7 @@ def t_metadata_tgs():
     mi = r"tgs-viz\ingest\metadata_inputs.py"
     steps = [
         gate(),
+    ] + save_season_steps("TGS") + [
         step("metadata_auto", "Metadata inputs from StatsPlus",
              py(mi, "--league", "TGS", "--out", inputs_dir, "--stage", "auto"), echo=T["recal_blm.a1"]),
         gate("paste_reminder",
@@ -1659,7 +1693,7 @@ def t_metadata_tgs():
         step("metadata_calibrate", "Metadata data points",
              py(r"tgs-viz\engine\metadata_calibrate.py", "--inputs-dir", inputs_dir, "--json", meta), echo=T["recal_blm.a3"]),
         step("calibrate", "Regressions from the TGS clone archive",
-             calibrate_argv("TGS", "{saved_games:26}/*tgs*.lg"), echo=T["meta_tgs.b"]),
+             calibrate_argv("TGS", TGS_DUMPS), echo=T["meta_tgs.b"]),
         excel_check("excel", "The Sheets TGS"),
         step("sync", "Move the metadata and regressions into The Sheets TGS",
              py(SYNC, "--league", "TGS", "--calib", const, "--metadata-calib", meta, "--write", "--yes"),
@@ -1674,7 +1708,7 @@ def t_metadata_tgs():
     ]
     ok = T["recal_blm.ok"][:2] + ["  Done. " + NO_RELOAD] + T["recal_blm.ok"][2:]
     return task("metadata_tgs", "Update TGS Metadata",
-                "Run this after the TGS regular season ends: the metadata step refuses in game months 4 to 9. "
+                "Run this after the TGS regular season ends: it refuses while clubs still have games to play. Saves the season first (projections and stats). "
                 "Builds the TGS metadata from StatsPlus (MLB stats only) and your SP/RP paste, reruns the "
                 "regressions on the new league averages, moves both into The Sheets TGS and rebuilds the app data.",
                 "season", steps, leagues=["TGS"], bat="Update TGS Metadata.bat", requires=["TGS"],
@@ -1797,24 +1831,24 @@ def t_ootp_tools():
                     bat="ootp/3 - Sim TGS (preview).bat", requires=["TGS"], fl=flags(read_only=True), time="Seconds",
                     banner=T["o3.banner"], finish=fin("fails", ok=T["o3.ok"], fails=T["o3.ok"], exit_ok=None)))
     out.append(task("sim_tgs", "Sim TGS",
-                    "Clones the TGS Baseline league and auto-plays each clone in OOTP 26. Then run Recalibrate TGS.",
+                    "Clones the TGS baseline league and auto-plays each clone in OOTP 27. Then run Recalibrate TGS.",
                     "calibration", [
                         gate(input="ootp_ready"),
                         step("winsim", "Sim TGS clones", py(WINSIM, "--league", "TGS", "--runs", "{runs}"), "ignore"),
                     ], bat="ootp/4 - Sim TGS.bat", requires=["TGS"], fl=flags(drives_ootp=True, long=True),
                     locks=["ootp", "clones.TGS"], time="About 75 minutes",
-                    inputs=[ootp_ready("OOTP 26 is open inside a league other than Baseline, and nothing else needs "
+                    inputs=[ootp_ready('OOTP 27 is open inside a league other than "baseline", and nothing else needs '
                                        "the mouse."), runs_input()],
                     banner=T["o4.banner"], finish=fin("fails", ok=T["o4.ok"], fails=T["o4.ok"], exit_ok=None)))
     out.append(task("ootp_test_year_26", "Test the year picker (26)",
-                    "Opens Play, Specified Date in the loaded OOTP 26 league and tries to set the year, then stops "
+                    "Opens Play, Specified Date in the loaded OOTP 27 league and tries to set the year, then stops "
                     "and saves screenshots. It never sims.",
                     "ootp", [
                         gate(input="ootp_ready"),
                         step("test_year", "Year picker test", py(WINSIM, "--league", "TGS", "--test-year"), "ignore"),
                     ], bat="ootp/TEST year picker.bat", requires=["TGS"], fl=flags(drives_ootp=True), locks=["ootp"],
                     time="Under a minute",
-                    inputs=[ootp_ready("OOTP 26 is open with a league loaded, and nothing else needs the mouse.")],
+                    inputs=[ootp_ready("OOTP 27 is open with a league loaded, and nothing else needs the mouse.")],
                     banner=T["ot.banner"], finish=fin("fails", ok=T["ot.ok"], fails=T["ot.ok"], exit_ok=None)))
     return out
 
@@ -1989,7 +2023,9 @@ def t_clone_tasks(ST, lg):
              leagues=[lid], requires=[lid], fl=flags(drives_ootp=True, long=True),
              locks=["ootp", f"clones.{lid}"], time="Depends on OOTP sim speed",
              inputs=[ootp_ready(f"OOTP {ver} is open inside a league other than the master, and nothing else needs "
-                                "the mouse."), runs_input(int((lg.get("ootp_profile") or {}).get("runs") or 10))],
+                                "the mouse."),
+                     runs_input(int((lg.get("ootp_profile") or {}).get("runs") or 10),
+                                RUNS_FIT_27 if str(ver) == "27" else 50)],
              finish=fin("failfast", exit_ok=0, exit_fail=1)),
         task(f"sim_clones_preview.{lid}", f"Sim {name} clones (preview)",
              f"Shows the {name} clone sim plan. Clones nothing and clicks nothing.",

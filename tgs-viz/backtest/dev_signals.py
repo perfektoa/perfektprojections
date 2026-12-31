@@ -1361,6 +1361,31 @@ def main(argv=None):
         with open(out, "w", encoding="utf-8") as fh:
             json.dump(payload, fh, indent=1, ensure_ascii=False)
         print(f"  wrote {out}")
+        # Potential jumps in the recent pulls (pot_jumps.py; user, 2026-10-28:
+        # "find guys the second they increase"). Rides on dev signals so every
+        # pull and bat that writes dev signals writes it too. A failure here
+        # never fails the dev signals step.
+        try:
+            import pot_jumps
+            conn = sqlite3.connect(args.db)
+            try:
+                pot_jumps.run(conn, league, True)
+            finally:
+                conn.close()
+        except Exception as exc:          # noqa: BLE001
+            print(f"  pot jumps not written: {exc}")
+        # Risers (risers.py; user, 2026-12-14): the young players whose Pot is
+        # going up, read from the whole archive. Same ride, same rule: a
+        # failure here never fails the dev signals step.
+        try:
+            import risers
+            conn = sqlite3.connect(args.db)
+            try:
+                risers.run(conn, league, True)
+            finally:
+                conn.close()
+        except Exception as exc:          # noqa: BLE001
+            print(f"  risers not written: {exc}")
     else:
         print("  (dry run; add --write to write public/data/<LG>/dev_signals.json)")
     return payload

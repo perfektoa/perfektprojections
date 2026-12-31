@@ -231,6 +231,7 @@
 import { getAgingFactor, FV_DEFAULTS, measuredPath } from './futureValue.js';
 import { curveShape } from './ageCurve.js';
 import { replacementOffset } from './leagueCalib.js';
+import { starterValueCounts } from './starterRule.js';
 import {
   SVC_YEAR_DAYS, FA_SERVICE_YEARS, ARB_SERVICE_YEARS, svcYearDays, controlWindow,
 } from './serviceTime.js';
@@ -335,7 +336,9 @@ export function getPlayerWAR(player) {
     consider('Max WAA wtd', hOff);
     consider('Max WAA vR', hOff);
   } else {
-    consider('WAA wtd', replacementOffset(lg, 'sp'));
+    // A pitcher who cannot start in MLB now is priced on his reliever number
+    // (starterRule.js).
+    if (starterValueCounts(player)) consider('WAA wtd', replacementOffset(lg, 'sp'));
     consider('WAA wtd RP', replacementOffset(lg, 'rp'));
   }
   return best;
@@ -346,6 +349,7 @@ export function getBestWAA(player) {
   const cols = ['Max WAA wtd', 'WAA wtd', 'WAA wtd RP'];
   let best = -Infinity;
   for (const col of cols) {
+    if (col === 'WAA wtd' && !starterValueCounts(player)) continue;
     const val = parseFloat(player[col]);
     if (!isNaN(val) && val > best) best = val;
   }
@@ -353,6 +357,7 @@ export function getBestWAA(player) {
 }
 
 export function isBetterAsRP(player) {
+  if (!starterValueCounts(player)) return true;
   const sp = parseFloat(player['WAA wtd']) || 0;
   const rp = parseFloat(player['WAA wtd RP']) || 0;
   return rp > sp;

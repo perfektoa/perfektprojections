@@ -37,6 +37,7 @@
  */
 
 import { optimizeRoster, isInjured, leagueGames } from './rosterOptimizer.js';
+import { canStartMLBNow } from './starterRule.js';
 
 const LINEUP_POSITIONS = ['C', '1B', '2B', '3B', 'SS', 'LF', 'CF', 'RF', 'DH'];
 const SPLITS = ['vR', 'vL'];
@@ -333,7 +334,9 @@ export function planStarters({ pitchers, parkValues, team, level, games, oppLine
   const ix = indexOf(parkValues);
   const pv = parkValues.pitchers || {};
   // Who can start is the engine's Starter rule (an SP line), not OOTP's SP/RP label.
-  const canStart = (p) => Number.isFinite(parseFloat(p['WAA wtd']));
+  // For an MLB series he also needs two pitches at 40+ now (starterRule.js).
+  const mlb = !level || level === 'MLB';
+  const canStart = (p) => Number.isFinite(parseFloat(p['WAA wtd'])) && (!mlb || canStartMLBNow(p));
   const pool = (pitchers || []).filter(p => {
     if (p.ORG !== team || (level && p.Lev !== level)) return false;
     if (!canStart(p)) return false;

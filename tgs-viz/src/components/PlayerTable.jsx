@@ -59,6 +59,7 @@ export default function PlayerTable({
   maxRows = 500,
   positionViewMode = false, // When true, position dropdown remaps WAA columns instead of filtering
   storageKey, // Optional. Names the localStorage slot for this table's hidden columns.
+  defaultSortKey = null, // Optional. The column the table starts sorted on (high to low).
 }) {
   const [activeGroups, setActiveGroups] = useState(new Set(defaultActiveGroups));
   // Columns the user hid with the x on the header (user, 2026-09-24).
@@ -71,7 +72,7 @@ export default function PlayerTable({
     storageKeyRef.current = storageKey;
     setHiddenCols(readHiddenCols(storageKey));
   }, [storageKey]);
-  const [sortKey, setSortKey] = useState(null);
+  const [sortKey, setSortKey] = useState(defaultSortKey);
   const [sortDir, setSortDir] = useState('desc');
   const [search, setSearch] = useState('');
   const [posFilter, setPosFilter] = useState('ALL');

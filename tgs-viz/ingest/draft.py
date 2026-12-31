@@ -110,13 +110,16 @@ def _calib(league):
 # NEWEST wins (user, 2026-10-27: "i need it to accept whichever"). A hitter
 # export and a pitcher export are read together, and the file a row came from
 # decides whether it is projected as a hitter or a pitcher (more reliable than
-# POS). The Rule 5 pool comes off the same screen (r5.FNAME) and is never this
-# board's.
+# POS). The Rule 5 pool comes off the same screen, so OOTP can give it the very
+# same name (r5.FNAME is one of them), and a class export from a PAST draft is
+# full of players who have since signed. Neither the name nor the date tells
+# them apart; the cached pull does: this year's class is unsigned (Org 0), see
+# _class_share (user, 2026-10-31: a fresh class export named like the Rule 5
+# file was skipped for a 57-day-old one, "exported 58 days ago").
 import glob as _glob
-import r5 as _r5
 POOL_GLOB = "major_league_baseball_draft_*.csv"
 POOL_DEFAULT = "major_league_baseball_draft_pool_-_draft_pool_default.csv"   # the name the docs cite
-R5_FNAME = _r5.FNAME.lower()
+CLASS_MIN = 0.8   # share of a file's players unsigned (or picked this draft) for it to be the class
 
 
 def _pool_dir(lg):
@@ -133,9 +136,7 @@ def _pool_groups(lg):
     ie = _pool_dir(lg)
     if not ie:
         return None
-    files = sorted((p for p in _glob.glob(os.path.join(ie, POOL_GLOB))
-                    if os.path.basename(p).lower() != R5_FNAME),
-                   key=os.path.getmtime, reverse=True)
+    files = sorted(_glob.glob(os.path.join(ie, POOL_GLOB)), key=os.path.getmtime, reverse=True)
     by_low = {os.path.basename(p).lower(): p for p in files}
     groups, used = [], set()
     for p in files:
@@ -168,13 +169,47 @@ DEFAULT_CSV = {
 API_POOL_FALLBACK = {"BLM"}
 
 
-def _pick_group(groups):
-    """First group containing at least one existing file (groups may be a flat list)."""
+def _csv_ids(paths):
+    ids = set()
+    for p in paths:
+        text = open(p, encoding="utf-8-sig", errors="replace").read()
+        ids.update(str(r.get("ID", "")).strip() for r in csv.DictReader(text.splitlines()))
+    ids.discard("")
+    return ids
+
+
+def _class_share(paths, in_class):
+    """Share of the files' players (those the pull knows) who are this year's
+    class: unsigned in the cached pull, or already picked in this draft (the
+    saved pick list), so a board rebuilt mid-draft still sees its class. None
+    when the pull knows none of them."""
+    ids = _csv_ids(paths)
+    known = [i for i in ids if i in in_class]
+    if not known:
+        return None
+    return sum(1 for i in known if in_class[i]) / len(known)
+
+
+def _pick_group(groups, in_class=None):
+    """The newest group that is this year's class (CLASS_MIN of its players
+    unsigned or picked), skipping Rule 5 exports and past classes. Without a pull
+    index, the newest group present. [] when nothing qualifies."""
     if groups and isinstance(groups[0], str):
         groups = [groups]
-    for g in groups or []:
-        if any(p and os.path.exists(p) for p in g):
-            return [p for p in g if p and os.path.exists(p)]
+    present = [[p for p in g if p and os.path.exists(p)] for g in groups or []]
+    present = [g for g in present if g]
+    if in_class is None:
+        return present[0] if present else []
+    for g in present:
+        share = _class_share(g, in_class)
+        if share is not None and share >= CLASS_MIN:
+            return g
+        names = ", ".join(os.path.basename(p) for p in g)
+        if share is None:
+            print(f"  skipping {names}: the cached pull knows none of its players")
+        else:
+            print(f"  skipping {names}: only {share * 100:.0f}% of its players are unsigned or "
+                  f"picked in this draft (a Rule 5 export, or a past class)")
     return []
 
 
@@ -215,9 +250,21 @@ def main():
     calib, own = _calib(league)
     # --csv may be repeated; otherwise use the league's default export path(s).
     cli_csv = [sys.argv[i + 1] for i, a in enumerate(sys.argv) if a == "--csv" and i + 1 < len(sys.argv)]
-    csv_paths = cli_csv or _pick_group(DEFAULT_CSV.get(league) or _pool_groups(league)) or []
     write = "--write" in sys.argv
     out_dir = os.path.join(REPO, "tgs-viz", "public", "data", league)
+
+    cache = os.path.join(HERE, ".cache", f"statsplus_{slug}.json")
+    if not os.path.exists(cache):
+        print(f"No cached StatsPlus pull at {cache} — run a StatsPlus refresh first.")
+        return
+    pull = json.load(open(cache, encoding="utf-8"))
+    # Who is this year's class, by the pull: unsigned (Org 0), or picked in this
+    # draft per the saved pick list. Decides which export is the class (_pick_group).
+    picks_cache = os.path.join(HERE, ".cache", f"draftpicks_{slug}.json")
+    picked = {str(p.get("ID") or "").strip() for p in _saved_picks(picks_cache)}
+    in_class = {str(r.get("ID")): str(r.get("Org") or "0").strip() in ("0", "") or str(r.get("ID")) in picked
+                for r in pull}
+    csv_paths = cli_csv or _pick_group(DEFAULT_CSV.get(league) or _pool_groups(league), in_class) or []
 
     by_id, found = _load_pool(csv_paths)
     if not by_id and league in API_POOL_FALLBACK:
@@ -264,7 +311,6 @@ def main():
     # Draft page's from-the-beginning view; the live board files then drop the drafted so
     # every other screen shrinks as the draft happens. As-current-as your last upload.
     dids, dnames, pick_by_id, pick_by_name = set(), set(), {}, {}
-    picks_cache = os.path.join(HERE, ".cache", f"draftpicks_{slug}.json")
     picks, picks_src = [], "live"
     try:
         picks = S.fetch_draft(S.normalize_base(slug), fresh=True)
@@ -310,11 +356,6 @@ def main():
     if picks:
         print(f"  {len(picks)} picks ({picks_src}) - full class kept, drafted stamped + dropped from the live board")
 
-    cache = os.path.join(HERE, ".cache", f"statsplus_{slug}.json")
-    if not os.path.exists(cache):
-        print(f"No cached StatsPlus pull at {cache} — run a StatsPlus refresh first.")
-        return
-    pull = json.load(open(cache, encoding="utf-8"))
     draft = [r for r in pull if str(r.get("ID")) in by_id]
     print(f"matched {len(draft)} of them in the StatsPlus ratings pull")
 

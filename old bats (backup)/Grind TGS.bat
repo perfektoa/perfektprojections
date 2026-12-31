@@ -11,8 +11,8 @@ echo   refreshes every fitted layer, archives the season data and
 echo   deletes the spent clone saves. Then it starts the next
 echo   cycle. No prompts, no manual steps, no leftovers.
 echo.
-echo   START STATE: OOTP 26 open INSIDE any league EXCEPT the
-echo   Baseline master. Then hands off the mouse/keyboard.
+echo   START STATE: OOTP 27 open INSIDE any league EXCEPT the
+echo   master "baseline". Then hands off the mouse/keyboard.
 echo.
 echo   STOP: close this window (or Ctrl+C). Every finished cycle
 echo   is already saved, so stopping never loses saved seasons
@@ -35,13 +35,13 @@ if errorlevel 1 (
 
 echo.
 echo ################  CYCLE %CYCLE%  -  recalibrating  ################
-python "tgs-viz\engine\calibrate.py" --csv-dir "tgs-viz\engine\calib\TGS" --dumps "C:/OOTP 26/data/saved_games/*tgs*.lg" --ratings-dir "tgs-viz\engine\calib\TGS" --json "tgs-viz\engine\calib\TGS\constants-latest.json" --archive-dir "tgs-viz\engine\calib\TGS"
+python "tgs-viz\engine\calibrate.py" --csv-dir "tgs-viz\engine\calib\TGS" --dumps "%USERPROFILE%/Documents/Out of the Park Developments/OOTP Baseball 27/saved_games/0tgs*.lg" --ratings-dir "tgs-viz\engine\calib\TGS" --json "tgs-viz\engine\calib\TGS\constants-latest.json" --archive-dir "tgs-viz\engine\calib\TGS"
 if errorlevel 1 goto :fail
 
 python "tgs-viz\ingest\sync_datapoints.py" --league TGS --calib "tgs-viz\engine\calib\TGS\constants-latest.json" --write --yes
 if errorlevel 1 goto :fail
 
-rem fitted layers + snapshots + measured age curve (all self-gating)
+rem fitted layers (all self-gating); no age curve step: the app uses the DEV curve
 python "tgs-viz\engine\hitter_tails_fit.py" --league TGS
 if errorlevel 1 goto :fail
 python "tgs-viz\engine\fielding_curves_fit.py" --league TGS
@@ -52,7 +52,6 @@ python "tgs-viz\engine\scurve_fit.py" --league TGS
 python "tgs-viz\engine\promote_scurves.py" --league TGS
 python "tgs-viz\engine\extract_sheet.py" TGS
 python "tgs-viz\engine\extract_pitchers.py" TGS
-python "tgs-viz\engine\agecurve_fit.py" --league TGS --write
 python "tgs-viz\engine\export_calibration.py" --league TGS --write
 
 python "tgs-viz\ingest\refresh.py" --statsplus --from-cache --league TGS --write

@@ -1,6 +1,8 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { Routes, Route, NavLink, Navigate, Link, useLocation } from 'react-router-dom';
-import { usePlayerData, useLeagues, useMarketRate, DEFAULT_FEATURES } from './hooks/usePlayerData';
+import { usePlayerData, useLeagues, useMarketRate, usePlayersWithFV, usePlayersWithDraftFV, DEFAULT_FEATURES } from './hooks/usePlayerData';
+import { useBoardWeights } from './hooks/useBoardWeights';
+import { boardScores, boardWords } from './lib/draftValue';
 import HittersPage from './pages/HittersPage';
 import PitchersPage from './pages/PitchersPage';
 import DraftBoardPage from './pages/DraftBoardPage';
@@ -13,12 +15,13 @@ import MarketValuePage from './pages/MarketValuePage';
 import TeamStandingsPage from './pages/TeamStandingsPage';
 import OrganizationPage from './pages/OrganizationPage';
 import TrendsPage from './pages/TrendsPage';
+import RisersPage from './pages/RisersPage';
 import WaiverClaimPage from './pages/WaiverClaimPage';
 import ParksPage from './pages/ParksPage';
 import MakeItOddsPage from './pages/MakeItOddsPage';
 import ControlPage from './pages/ControlPage';
 import { useActiveJobs, useControlStatus } from './lib/controlApi';
-import { Users, Zap, Target, Trophy, Loader2, AlertCircle, BarChart3, TrendingUp, ChevronDown, DollarSign, TableProperties, Building2, Activity, ClipboardList, Swords, Percent, SquareTerminal } from 'lucide-react';
+import { Users, Zap, Target, Trophy, Loader2, AlertCircle, BarChart3, TrendingUp, ChevronDown, DollarSign, TableProperties, Building2, Activity, ClipboardList, Swords, Percent, SquareTerminal, Sprout } from 'lucide-react';
 
 // The dot next to Control: the most urgent active job. Amber = a job waits for
 // an answer, blue = one runs, slate = one only waits for its turn.
@@ -224,6 +227,13 @@ function Sidebar({ leagues, currentLeague, onLeagueChange, parkMode, onParkModeC
           <Activity size={16} /> Rating Trends
         </NavLink>
         )}
+        {/* Risers (user, 2026-12-14): the young players whose Pot is going up,
+            from the whole ratings archive (backtest/risers.py). */}
+        {players && (
+        <NavLink to="/risers" className={linkClass}>
+          <Sprout size={16} /> Risers
+        </NavLink>
+        )}
         {/* Make-it odds tables (user asked, 2026-09-24): DEV-league data, one
             file for every league, so the link shows whatever league is picked. */}
         <NavLink to="/odds" className={linkClass}>
@@ -372,7 +382,7 @@ export default function App() {
   // ingest/iafa.py. Their projections are the SAME rows as everywhere else, joined on
   // ID — only signing demand and signability are merged in, because StatsPlus has
   // neither. A league with no international phase simply has an empty list.
-  const iafa = useMemo(() => {
+  const iafaBase = useMemo(() => {
     const terms = new Map((data.iafa || []).map(r => [String(r.ID), r]));
     if (!terms.size) return { hitters: [], pitchers: [], count: 0 };
     const take = (rows) => (rows || [])
@@ -381,6 +391,22 @@ export default function App() {
     const h = take(data.hitters), pit = take(data.pitchers);
     return { hitters: h, pitchers: pit, count: h.length + pit.length };
   }, [data.iafa, data.hitters, data.pitchers]);
+
+  // Board score on the IAFA lists (user, 2026-10-28: "some version of the board
+  // metric for the IAFA screens"). Same blend and saved weights as the Draft
+  // Board (default Ctrl wins 40 / Upside 20 / Draft FV 20 / Ceiling 20); Draft
+  // FV and Ceiling are put on the Ctrl wins scale over the IAFA class (both
+  // types), not the draft class.
+  const [boardWeights] = useBoardWeights();
+  const iafaHitDFV = usePlayersWithDraftFV(usePlayersWithFV(iafaBase.hitters), data.hitters || [], 'hitter');
+  const iafaPitDFV = usePlayersWithDraftFV(usePlayersWithFV(iafaBase.pitchers), data.pitchers || [], 'pitcher');
+  const iafa = useMemo(() => {
+    if (!iafaBase.count) return iafaBase;
+    const words = boardWords(boardWeights);
+    const scores = boardScores([...iafaHitDFV, ...iafaPitDFV], boardWeights);
+    const add = rows => rows.map(p => ({ ...p, _boardScore: scores.get(String(p.ID)) ?? null, _boardWords: words }));
+    return { ...iafaBase, hitters: add(iafaBase.hitters), pitchers: add(iafaBase.pitchers) };
+  }, [iafaBase, iafaHitDFV, iafaPitDFV, boardWeights]);
 
   // Rule 5 pool — membership from the in-game export (ingest/r5.py), projections
   // joined on ID. The edge: the league shops this pool by OVR/POT card; this
@@ -493,10 +519,15 @@ export default function App() {
                 pitchers={data.pitchers_draft.length ? data.pitchers_draft : data.pitchers}
                 allHitters={data.hitters}
                 allPitchers={data.pitchers}
+                winPrice={marketRate?.pooled?.slope ?? null}
+                league={currentLeague}
+                fullHitters={data.hitters_draft_all}
+                fullPitchers={data.pitchers_draft_all}
               />
             } />
             <Route path="/mock-draft" element={
               <MockDraftPage
+                winPrice={marketRate?.pooled?.slope ?? null}
                 hitters={data.hitters_draft}
                 pitchers={data.pitchers_draft}
                 fullHitters={data.hitters_draft_all}
@@ -528,6 +559,7 @@ export default function App() {
             <Route path="/dev-analysis" element={<DevAnalysisPage />} />
             <Route path="/calibration" element={<CalibrationPage league={currentLeague} />} />
             <Route path="/trends" element={<TrendsPage league={currentLeague} />} />
+            <Route path="/risers" element={<RisersPage league={currentLeague} hitters={data.hitters} pitchers={data.pitchers} />} />
             <Route path="/odds" element={<MakeItOddsPage />} />
           </Routes>
           )

@@ -61,6 +61,7 @@ BATS = [
 # Rules 7 to 10 (2026-10-02) fix stale bat text: 7 the dev signals header (ages 16-26; growth, gains and
 # chances), 8 the History check job (no fixed 5-minute wait), 9 Add Dev Seasons step 2b (it also rebuilds
 # the DEV age curve), 10 the Recalibrate TGS steps and time. Rule 5 now names the 15-minute and daily limits.
+# Rule 12 (2026-12-11): Recalibrate TGS asks nothing; it writes the sheets and deletes the spent clone saves.
 ALLOWED = [
     (1, "Add Dev Seasons.bat", ["  Done. Reload the web app and pick the DEV league."],
      ["  Done. " + NO_RELOAD + " Pick the DEV league."]),
@@ -118,8 +119,18 @@ ALLOWED = [
       "     they pass their gates.",
       "  4. Rebuilds the Calibration page data and the webapp data",
       "     from the cached StatsPlus pull.",
-      "  5. Offers to delete the clone saves (their data is archived).",
-      "  No Excel needed. Takes 1 to 3 minutes plus your answers."]),
+      "  5. Deletes the clone saves (their data is archived).",
+      "  No Excel needed. Takes 1 to 3 minutes."]),
+    (12, "Recalibrate TGS.bat",
+     ["  2. Shows you exactly what would change in the sheets and",
+      "     asks before writing (timestamped .bak made first)."],
+     ["  2. Writes the new constants into the sheets (timestamped",
+      "     .bak made first)."]),
+    (12, "Recalibrate TGS.bat",
+     ["  Clone data is archived - the clone leagues can be deleted now",
+      "  (your real leagues are never touched; answer N to keep them)."],
+     ["  Clone data is archived - deleting the clone leagues now",
+      "  (your real leagues are never touched)."]),
     (11, "Sync Metadata.bat",
      ["  TGS: use this after you refresh 25 Metadata.xlsx with new",
       "  league exports: open it in Excel, recalculate, and SAVE.",

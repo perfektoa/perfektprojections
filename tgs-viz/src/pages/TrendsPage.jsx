@@ -1,32 +1,42 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { BarChart, Bar, LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, Cell, ReferenceLine } from 'recharts';
-import { loadRatingTrends, ratingScale, DISPLAY_UNIT, invalidateRatingTrends } from '../lib/ratingTrends';
+import { loadRatingTrends, ratingScale, DISPLAY_UNIT, invalidateRatingTrends, moversFor, trendOrgs, shortRatingLabel } from '../lib/ratingTrends';
 import { useDataVersion } from '../lib/dataVersion';
+import { useAppConfig } from '../lib/controlApi';
 import { TrendingUp, TrendingDown, Info, Loader2 } from 'lucide-react';
 
 /**
- * TrendsPage: league-wide rating movement from the ratings-history DB
- * (backtest/ratings_history.db -> rating_trends.json).
+ * TrendsPage: rating movement from the ratings-history DB
+ * (backtest/ratings_history.db -> rating_trends.json). The risers and fallers
+ * open on the league's own org (my_org in the settings) and list every mover
+ * of that org; "Whole league" shows the top 40 each way.
  *
  * Nothing on this page feeds a projection. Projections price the current
  * ratings as they are; the dev numbers (backtest/dev_signals.py,
  * backtest/ml/dataset.py) read last year's growth from the same archive.
  */
 
-function MoverTable({ title, rows, icon, accent }) {
+/** Picker and heading text for an org value of the trends file. */
+const orgLabel = o => (o === 'FA' ? 'Free agents' : /^\d+$/.test(String(o)) ? `Team ${o}` : o);
+
+// team = true: a one-org list. It shows the level in place of the org, counts
+// its rows in the heading and scrolls inside its own box (it has no top-40 cut).
+function MoverTable({ title, rows, icon, accent, team = false }) {
   return (
     <div className="bg-slate-900 border border-slate-800 rounded-xl overflow-hidden">
       <div className={`flex items-center gap-2 px-4 py-2.5 border-b border-slate-800 ${accent}`}>
         {icon}
         <h3 className="text-sm font-bold">{title}</h3>
+        {team && <span className="text-xs text-slate-500">{rows.length}</span>}
       </div>
+      <div className={team ? 'max-h-[70vh] overflow-auto' : undefined}>
       <table className="w-full text-sm">
-        <thead>
+        <thead className={team ? 'sticky top-0 bg-slate-900' : undefined}>
           <tr className="text-[10px] uppercase tracking-wider text-slate-500 border-b border-slate-800">
             <th className="text-left px-4 py-1.5">Player</th>
             <th className="text-left px-2 py-1.5">Pos</th>
             <th className="text-right px-2 py-1.5">Age</th>
-            <th className="text-left px-2 py-1.5">Org</th>
+            <th className="text-left px-2 py-1.5">{team ? 'Level' : 'Org'}</th>
             <th className="text-right px-2 py-1.5">Total Δ</th>
             <th className="text-left px-2 py-1.5">Biggest changes</th>
           </tr>
@@ -37,7 +47,9 @@ function MoverTable({ title, rows, icon, accent }) {
               <td className="px-4 py-1.5 text-slate-200 font-medium whitespace-nowrap">{x.n}</td>
               <td className="px-2 py-1.5 text-slate-400">{x.p || '—'}</td>
               <td className="px-2 py-1.5 text-slate-400 text-right">{x.a != null ? Math.round(x.a) : '—'}</td>
-              <td className="px-2 py-1.5 text-slate-500 whitespace-nowrap max-w-[160px] overflow-hidden text-ellipsis">{x.o || '—'}</td>
+              <td className="px-2 py-1.5 text-slate-500 whitespace-nowrap max-w-[160px] overflow-hidden text-ellipsis">
+                {(team ? (x.l && x.l !== '-' ? x.l : null) : x.o) || '—'}
+              </td>
               <td className={`px-2 py-1.5 text-right font-mono font-bold ${x.t > 0 ? 'text-green-400' : 'text-red-400'}`}>
                 {x.t > 0 ? '+' : ''}{x.t}
               </td>
@@ -47,7 +59,7 @@ function MoverTable({ title, rows, icon, accent }) {
                     <span key={c} className={`text-[10px] font-mono px-1.5 py-0.5 rounded ${
                       d > 0 ? 'bg-green-900/40 text-green-400' : 'bg-red-900/40 text-red-400'
                     }`}>
-                      {c} {d > 0 ? '+' : ''}{d}
+                      {shortRatingLabel(c)} {d > 0 ? '+' : ''}{d}
                     </span>
                   ))}
                 </div>
@@ -59,6 +71,7 @@ function MoverTable({ title, rows, icon, accent }) {
           )}
         </tbody>
       </table>
+      </div>
     </div>
   );
 }
@@ -992,6 +1005,18 @@ export default function TrendsPage({ league }) {
     if (windows.length && !windows.includes(win)) setWin(windows.includes(3) ? 3 : windows[windows.length - 1]);
   }, [windows]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  // Team picker. team: undefined = no pick yet (the league's own org when the
+  // file has it), '' = whole league, else an org value of the file.
+  const myOrg = useAppConfig()?.leagues?.[league]?.my_org || null;
+  const orgs = useMemo(() => trendOrgs(trends), [trends]);
+  const [team, setTeam] = useState(undefined);
+  useEffect(() => { setTeam(undefined); }, [league]);
+  const inFile = o => orgs.named.includes(o) || orgs.other.includes(o);
+  const teamNow = team === undefined ? (myOrg && inFile(myOrg) ? myOrg : '') : (inFile(team) ? team : '');
+  const teamMv = useMemo(
+    () => (teamNow && win != null && trends ? moversFor(trends, win, teamNow) : null),
+    [trends, win, teamNow]);
+
   if (trends === undefined) {
     return (
       <div className="flex items-center justify-center h-full text-slate-400 gap-2">
@@ -1032,20 +1057,58 @@ export default function TrendsPage({ league }) {
           </p>
         </div>
         {windows.length > 0 && (
-          <label className="flex items-center gap-2 text-xs text-slate-400">
-            Mover window
-            <select
-              value={win ?? ''}
-              onChange={e => setWin(Number(e.target.value))}
-              className="bg-slate-800 border border-slate-700 rounded px-2 py-1 text-white text-sm"
-            >
-              {windows.map(w => <option key={w} value={w}>last {w} pull{w > 1 ? 's' : ''}</option>)}
-            </select>
-          </label>
+          <div className="flex items-center gap-4 flex-wrap">
+            <label className="flex items-center gap-2 text-xs text-slate-400">
+              Team
+              <select
+                value={teamNow}
+                onChange={e => setTeam(e.target.value)}
+                className="bg-slate-800 border border-slate-700 rounded px-2 py-1 text-white text-sm"
+              >
+                <option value="">Whole league (top 40)</option>
+                {orgs.named.map(o => <option key={o} value={o}>{o}{o === myOrg ? ' (yours)' : ''}</option>)}
+                {orgs.other.length > 0 && (
+                  <optgroup label="Other">
+                    {orgs.other.map(o => <option key={o} value={o}>{orgLabel(o)}</option>)}
+                  </optgroup>
+                )}
+              </select>
+            </label>
+            <label className="flex items-center gap-2 text-xs text-slate-400">
+              Mover window
+              <select
+                value={win ?? ''}
+                onChange={e => setWin(Number(e.target.value))}
+                className="bg-slate-800 border border-slate-700 rounded px-2 py-1 text-white text-sm"
+              >
+                {windows.map(w => <option key={w} value={w}>last {w} pull{w > 1 ? 's' : ''}</option>)}
+              </select>
+            </label>
+          </div>
         )}
       </div>
 
-      {mv && (
+      {teamMv && (
+        <>
+          <p className="text-xs text-slate-500">
+            {teamMv.from} → {teamMv.to}: <span className="text-slate-300 font-semibold">{teamMv.changed.toLocaleString()}</span> {teamNow === 'FA' ? 'free agents' : `${orgLabel(teamNow)} players`}
+            {' '}had at least one rating change ({teamMv.risers.length.toLocaleString()} up, {teamMv.fallers.length.toLocaleString()} down).
+            Total Δ = sum of all rating-point changes on the {ratingScale(trends.age_curves)} scale.
+          </p>
+          <div className="grid grid-cols-1 xl:grid-cols-2 gap-4">
+            <MoverTable
+              team title={`Risers: ${orgLabel(teamNow)}`} rows={teamMv.risers}
+              icon={<TrendingUp size={15} className="text-green-400" />} accent="text-green-400"
+            />
+            <MoverTable
+              team title={`Fallers: ${orgLabel(teamNow)}`} rows={teamMv.fallers}
+              icon={<TrendingDown size={15} className="text-red-400" />} accent="text-red-400"
+            />
+          </div>
+        </>
+      )}
+
+      {mv && !teamMv && (
         <>
           <p className="text-xs text-slate-500">
             {mv.from} → {mv.to}: <span className="text-slate-300 font-semibold">{mv.changed.toLocaleString()}</span> players

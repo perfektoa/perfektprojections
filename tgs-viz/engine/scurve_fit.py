@@ -85,8 +85,16 @@ def build_pools(csv_dir, anchors):
                 if isinstance(r.get("ID"), float)}
     bat, pit, _ = C.drop_partial_final_season(bat, pit, [])
     fns = rate_fns()
+    # the league's real seasons (real_pool.py), as calibrate.py pooled them:
+    # per role {hi label: [(rating, rate minus the sim Grand Total rate, BF)]},
+    # already level-matched to the sim pool. Empty when the league has none.
+    import real_pool
+    real = real_pool.load(os.path.basename(os.path.normpath(csv_dir)))
+    real_key = {"SO": "hSTU", "uBB": "hCON", "HR": "hHRR", "HHR": "hBABIP"}
     pools = {}
     for role in ("SP", "RP"):
+        real_pts = (C.pitching(pit, pitchers, role, anchors[role], real=real).get("_real_pts", {})
+                    if real else {})
         if role == "SP":
             agg, _ = C.group_sum(pit, "player_id", C.PIT_FIELDS,
                                  where=lambda r: r.get("split_id") == 1)
@@ -105,12 +113,14 @@ def build_pools(csv_dir, anchors):
                 if not p or not isinstance(p.get(xcol), (int, float)):
                     continue
                 pts.append((float(p[xcol]), yfn(agg[i]), agg[i]["bf"]))
+            pts += [(float(r), yfn(gt) + y, w) for r, y, w in real_pts.get(real_key[blk], [])]
             blocks[blk] = pts
         pools[role] = {
             "blocks": blocks,
             "gt_rate": {blk: fns[blk](gt) for blk in BLOCKS},
             "xbar": {blk: anchors[role][BLOCKS[blk][0]] for blk in BLOCKS},
             "n": len(vis),
+            "n_real": len(real_pts.get("hSTU", [])),
         }
     return pools
 
@@ -518,9 +528,13 @@ def calibrate_scale(f, pts):
     e, a, c = best
     if base - e < 0.01 * base:      # not a real improvement -> keep the pure clone shape
         return 1.0, 0.0, base, base
-    # a solution pinned at the scale bounds on a weak improvement is the optimizer
-    # chasing noise in an unidentifiable direction -> keep the clone shape
-    if (abs(a - 0.6) < 1e-9 or abs(a - 1.6) < 1e-9) and base - e < 0.03 * base:
+    # a solution pinned at the scale bounds is the optimizer running out of room,
+    # not a fitted value -> keep the clone shape. Until 2026-12-25 this applied
+    # only below a 3% improvement. With the sim ratings on the OOTP 27 scale
+    # (sim_ratings.py) the TGS reliever HR block went to the wall (a 0.60, c -17)
+    # on a 3.8% gain and put a 65 HRR at 45% of a 50's home runs (real: 83%).
+    # No block of either league sat on the wall before, so nothing else moves.
+    if abs(a - 0.6) < 1e-9 or abs(a - 1.6) < 1e-9:
         return 1.0, 0.0, base, base
     return a, c, e, base
 

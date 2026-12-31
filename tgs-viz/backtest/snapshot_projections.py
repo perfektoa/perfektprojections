@@ -43,11 +43,31 @@ def snapshot_dir(league, game_date):
     return dest
 
 
+SEASON_END_FROM = "09-25"   # month-day: a snapshot from this day on is the season-end one
+
+
+def season_end_snapshot(league, game_date):
+    """Folder name of a snapshot already saved at the end of the season that
+    `game_date` belongs to (January to March = last year's season), or None."""
+    y, m = int(game_date[:4]), int(game_date[5:7])
+    season = y - 1 if m <= 3 else y
+    root = os.path.join(HERE, "snapshots", league)
+    lo, hi = f"{season}-{SEASON_END_FROM}", f"{season + 1}-03-31"
+    names = sorted(d for d in (os.listdir(root) if os.path.isdir(root) else [])
+                   if re.match(r"\d{4}-\d{2}-\d{2}", d) and lo <= d[:10] <= hi
+                   and os.path.isdir(os.path.join(root, d)) and os.listdir(os.path.join(root, d)))
+    return names[0] if names else None
+
+
 def main():
     ap = argparse.ArgumentParser(description="Snapshot current projections for backtesting")
     ap.add_argument("--league", required=True, help="TGS or BLM (public/data folder name)")
     ap.add_argument("--slug", default=None, help="StatsPlus slug (default: lowercased --league)")
     ap.add_argument("--write", action="store_true", help="copy files (otherwise dry run)")
+    ap.add_argument("--season-end", action="store_true",
+                    help="skip when this season already has a season-end snapshot (the season-end cards "
+                         "pass it, so a rerun after the recalibration does not save the new projections "
+                         "as the season's snapshot)")
     a = ap.parse_args()
 
     league = a.league.upper()
@@ -70,6 +90,12 @@ def main():
         os.path.join(VIZ, "public", "data", league, "metadata.json"),
         ratings_cache,
     ]
+    if a.season_end:
+        have = season_end_snapshot(league, game_date)
+        if have:
+            print(f"[{league}] in-game date {game_date}: this season's snapshot is already saved ({have}). "
+                  f"Nothing was snapped.")
+            return
     dest = snapshot_dir(league, game_date)
     print(f"[{league}] in-game date {game_date}  ->  {dest}")
 

@@ -148,6 +148,16 @@ export const HITTER_COLUMN_GROUPS = {
     label: 'Personality',
     columns: ['Int', 'WrkEthic', 'Greed', 'Loy', 'Lead'],
   },
+  // Board score (draftValue.js boardScores): set on the IAFA lists in App.jsx.
+  board: {
+    label: 'Board',
+    columns: ['_boardScore', 'Dev_CtrlWins', 'Dev_CtrlQ90'],
+  },
+  // Potential jumps in the recent pulls (potJumps.js, backtest/pot_jumps.py).
+  jump: {
+    label: 'Pot jumps',
+    columns: ['_jumpUp', '_jumpNet', '_jumpPot', '_jumpLast'],
+  },
   draftValue: {
     label: 'Draft FV',
     columns: ['_draftRawFV', '_agePercentile', '_draftCeilingWAA', '_durability', '_highINT'],
@@ -250,6 +260,16 @@ export const PITCHER_COLUMN_GROUPS = {
     columns: ['_fvScale', '_futureValue', '_currentWAA', '_potentialWAA', '_peakWAA', '_toPeakWAA', '_yearsTilPeak'],
   },
   yearByYear: YEAR_BY_YEAR_GROUP,
+  // Board score (draftValue.js boardScores): set on the IAFA lists in App.jsx.
+  board: {
+    label: 'Board',
+    columns: ['_boardScore', 'Dev_CtrlWins', 'Dev_CtrlQ90'],
+  },
+  // Potential jumps in the recent pulls (potJumps.js, backtest/pot_jumps.py).
+  jump: {
+    label: 'Pot jumps',
+    columns: ['_jumpUp', '_jumpNet', '_jumpPot', '_jumpLast'],
+  },
   draftValue: {
     label: 'Draft FV',
     columns: ['_draftRawFV', '_agePercentile', '_draftCeilingWAA', '_durability', '_highINT'],
@@ -295,6 +315,16 @@ export function formatCellValue(value, columnName) {
   if (columnName === 'Dev_Flag') return value === 'keep' ? 'KEEP' : value === 'move' ? 'MOVE' : '';
   if (columnName === 'Dev_PeakP50' || columnName === 'Dev_PeakVsListed') return fmtWaa(value);
   if (columnName === 'Dev_PeakRange') return typeof value === 'string' ? value : '';
+  if (columnName === '_boardScore' || columnName === 'Dev_CtrlWins' || columnName === 'Dev_CtrlQ90') {
+    const n = parseFloat(value);
+    return Number.isFinite(n) ? n.toFixed(1) : '';
+  }
+  if (columnName === '_jumpUp' || columnName === '_jumpNet' || columnName === '_jumpPot') {
+    const n = parseFloat(value);
+    if (!Number.isFinite(n)) return '';
+    return columnName === '_jumpUp' ? (n ? n.toFixed(0) : '') : (n > 0 ? '+' : '') + n.toFixed(0);
+  }
+  if (columnName === '_jumpLast') return typeof value === 'string' ? value : '';
 
   if (value === null || value === undefined || value === '') return '-';
 
@@ -427,6 +457,33 @@ export function formatCellValue(value, columnName) {
  * threshold depends on the row's role (Dev_Role), hitter bar when unknown.
  */
 export function getCellColorClass(value, columnName, row) {
+  // Board score and Ctrl wins, in wins: 3+ a core piece, 2+ a regular, 1+ a
+  // useful player (the Draft Board colors).
+  if (columnName === '_boardScore' || columnName === 'Dev_CtrlWins' || columnName === 'Dev_CtrlQ90') {
+    const w = parseFloat(value);
+    if (!Number.isFinite(w)) return '';
+    if (w >= 3) return 'text-purple-400 font-bold';
+    if (w >= 2) return 'text-cyan-400 font-semibold';
+    if (w >= 1) return 'text-green-400';
+    if (w >= 0.5) return 'text-yellow-300';
+    return 'text-slate-400';
+  }
+  // Potential jumps: rises in purple / cyan / green, a move in the latest pull bold green.
+  if (columnName === '_jumpUp') {
+    const n = parseFloat(value);
+    if (!Number.isFinite(n) || n <= 0) return '';
+    if (n >= 3) return 'text-purple-400 font-bold';
+    if (n >= 2) return 'text-cyan-400 font-semibold';
+    return 'text-green-400';
+  }
+  if (columnName === '_jumpNet' || columnName === '_jumpPot') {
+    const n = parseFloat(value);
+    if (!Number.isFinite(n) || n === 0) return 'text-slate-400';
+    return n > 0 ? 'text-green-400' : 'text-red-400';
+  }
+  if (columnName === '_jumpLast') {
+    return row && row._jumpNew ? 'text-green-400 font-bold' : 'text-slate-300';
+  }
   // Dev signals
   if (columnName === 'Dev_PotDir') {
     return value === 'up' ? 'text-green-400' : value === 'down' ? 'text-red-400' : value === 'flat' ? 'text-slate-400' : '';
@@ -652,7 +709,16 @@ export function getCellColorClass(value, columnName, row) {
  * and the slice of lookalikes it was read off, or "Already ..." when his
  * current sits at the bar).
  */
+const NL = String.fromCharCode(10);
+
 export function getCellTitle(row, columnName) {
+  if (columnName === '_boardScore') return row?._boardWords || '';
+  if (columnName === '_jumpUp' || columnName === '_jumpNet' || columnName === '_jumpPot' || columnName === '_jumpLast') {
+    if (!row?._jumpWords) return '';
+    const head = row._jumpNew ? 'Moved in the latest pull.' + NL : '';
+    return head + row._jumpWords + NL + '(Rises and net in 5-point steps; Pot = net over the last half game-year.)';
+  }
+  if (columnName === 'Dev_CtrlWins' || columnName === 'Dev_CtrlQ90') return row?.Dev_CtrlWords || '';
   // ORG: the full team name on hover when the cell shows the code.
   if (columnName === 'ORG') {
     const raw = row?.ORG;
@@ -801,6 +867,8 @@ export function getCellTitle(row, columnName) {
 }
 
 export const COLUMN_LABELS = {
+  // the sheet's name for the potential BABIP rating; shown in line with BA vR / BA vL (user, 2026-12-14)
+  'HT P': 'BA P',
   'Dev_Grow': 'Grow/yr',
   'Dev_PotDir': 'Pot dir',
   'Dev_Odds': 'Make it',
@@ -854,6 +922,13 @@ export const COLUMN_LABELS = {
   // board's above/below-zero sort tier reads _draftCeiling.
   '_iafaDem': 'Demand',
   '_iafaSign': 'Signability',
+  '_boardScore': 'Board',
+  '_jumpUp': 'Pot gains',
+  '_jumpNet': 'Pot net',
+  '_jumpPot': 'Pot chg',
+  '_jumpLast': 'Last move',
+  'Dev_CtrlWins': 'Ctrl wins',
+  'Dev_CtrlQ90': 'Upside',
   '_faDem': 'Demand',
   '_faDemDiff': 'Fair − Demand',
   '_faSign': 'Signability',

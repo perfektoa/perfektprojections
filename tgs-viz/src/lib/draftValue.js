@@ -169,6 +169,85 @@ export function boardScores(players, weights = BOARD_WEIGHTS) {
   return out;
 }
 
+// Economy (user, 2026-11-18: "add demand to the board and find a way to apply
+// a rating to it ... when we need to be economical"). Off by default. When on,
+// a player's signing demand comes off his Board score in wins:
+//     (demand - my pick's slot value) / price of a win
+// The price of a win is the user's (what he will pay for one); with none
+// typed it is the league's fitted free-agent price per win. A 'Slot' demand
+// costs the slot value whoever is picked, so it changes nothing; a demand
+// under the slot value is a saving and adds. 'Impos.' and blanks change
+// nothing. Saved in the browser like the weights; the Mock Draft follows it.
+export const BOARD_ECONOMY = Object.freeze({ on: false, rateM: null, slotM: 0 });
+const ECONOMY_KEY = 'tgs.boardEconomy';
+
+/** Signing demand in dollars from the pool export text ('$10.5m', '$650k'); null for 'Slot', 'Impos.' and blanks. */
+export function parseDemand(text) {
+  const m = /^\$\s*([\d.,]+)\s*([kKmM])?/.exec(String(text ?? '').trim());
+  if (!m) return null;
+  const n = parseFloat(m[1].replace(/,/g, ''));
+  if (!Number.isFinite(n)) return null;
+  const unit = (m[2] || '').toLowerCase();
+  return n * (unit === 'm' ? 1e6 : unit === 'k' ? 1e3 : 1);
+}
+
+/** Clean an economy setting: on / off, a price per win in $M (null = the league's), a slot value in $M. */
+export function normalizeEconomy(e) {
+  const rate = Number(e && e.rateM);
+  const slot = Number(e && e.slotM);
+  return {
+    on: !!(e && e.on),
+    rateM: e && e.rateM !== null && e.rateM !== '' && Number.isFinite(rate) && rate > 0 ? rate : null,
+    slotM: Number.isFinite(slot) && slot > 0 ? slot : 0,
+  };
+}
+
+export function loadBoardEconomy() {
+  try {
+    const raw = typeof localStorage !== 'undefined' ? localStorage.getItem(ECONOMY_KEY) : null;
+    return raw ? normalizeEconomy(JSON.parse(raw)) : { ...BOARD_ECONOMY };
+  } catch {
+    return { ...BOARD_ECONOMY };
+  }
+}
+
+/** Save the economy setting for the next visit and tell the open pages. Returns the cleaned setting. */
+export function saveBoardEconomy(e) {
+  const n = normalizeEconomy(e);
+  try {
+    if (typeof localStorage !== 'undefined') localStorage.setItem(ECONOMY_KEY, JSON.stringify(n));
+  } catch { /* storage blocked: the page keeps the setting until a reload */ }
+  try {
+    if (typeof window !== 'undefined') window.dispatchEvent(new CustomEvent('tgs:boardEconomy', { detail: n }));
+  } catch { /* no window (node check) */ }
+  return n;
+}
+
+/** The price of a win the economy setting uses, in dollars: the user's, else the league's (winPrice); null when neither. */
+export function economyRate(econ, winPrice) {
+  if (econ && econ.rateM > 0) return econ.rateM * 1e6;
+  return Number.isFinite(winPrice) && winPrice > 0 ? winPrice : null;
+}
+
+/** Wins the economy setting takes off a player's Board score (negative = a saving); 0 when off or his demand is not a dollar figure. */
+export function economyCut(p, econ, winPrice) {
+  if (!econ || !econ.on) return 0;
+  const rate = economyRate(econ, winPrice);
+  const dem = parseDemand(p && p.DEM);
+  if (rate === null || dem === null) return 0;
+  return (dem - (econ.slotM || 0) * 1e6) / rate;
+}
+
+/** One line for the header and hovers; '' when the setting is off. */
+export function economyWords(econ, winPrice) {
+  if (!econ || !econ.on) return '';
+  const rate = economyRate(econ, winPrice);
+  if (rate === null) return 'Economy is on, but there is no price per win to use';
+  const slot = econ.slotM > 0 ? ` above the $${econ.slotM}M slot value` : '';
+  return `Economy on: each dollar demand${slot} comes off at $${(rate / 1e6).toFixed(1)}M a win`
+    + `${econ.rateM > 0 ? '' : " (the league's free-agent price)"}; Slot demands do not change`;
+}
+
 export async function fetchDraftValue(base) {
   try {
     const res = await fetch(`${base}/draft_value.json`);

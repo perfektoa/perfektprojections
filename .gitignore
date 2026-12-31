@@ -56,6 +56,8 @@ tgs-viz/backtest/.dev_cache/ml/data/*
 !tgs-viz/backtest/.dev_cache/ml/data/parity_TGS.json
 !tgs-viz/backtest/.dev_cache/ml/data/parity_BLM.json
 tgs-viz/engine/calib/*/*.csv
+# the OOTP 26 sim pile, set aside 2026-12-08; its rows left the live pile on 2026-12-14 (user's go)
+tgs-viz/engine/calib/*/ootp26/
 # park tables are small and checked in (ingest/parks.py reads them)
 !tgs-viz/engine/calib/*/park_*.csv
 tgs-viz/backtest/ratings_history.db*

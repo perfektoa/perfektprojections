@@ -3,13 +3,19 @@ import { usePlayersWithFV, usePlayersWithDraftFV, usePlayersWithG5FV, usePlayers
 import PlayerDetail from '../components/PlayerDetail';
 import { useSelectedById } from '../hooks/useSelectedById';
 import { formatCellValue, getCellColorClass } from '../lib/columns';
-import { boardScores, boardWords } from '../lib/draftValue';
-import { useBoardWeights } from '../hooks/useBoardWeights';
+import { boardScores, boardWords, economyCut, economyWords, parseDemand } from '../lib/draftValue';
+import { useBoardWeights, useBoardEconomy, useBoardDepth, useDraftBars } from '../hooks/useBoardWeights';
+import { passesDraftBars } from '../lib/draftBars';
+import DraftBars from '../components/DraftBars';
 import BoardWeights from '../components/BoardWeights';
+import BoardEconomy from '../components/BoardEconomy';
+import { buildOrgDepth, depthFor, depthBump, depthBumpWords, depthWords, DEPTH_AGE_BAND } from '../lib/orgDepth';
+import BoardDepth from '../components/BoardDepth';
+import { useAppConfig } from '../lib/controlApi';
 import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, Cell, ScatterChart, Scatter, ZAxis } from 'recharts';
 import { TrendingUp, Users, Zap, Download } from 'lucide-react';
 
-export default function DraftBoardPage({ hitters, pitchers, allHitters, allPitchers }) {
+export default function DraftBoardPage({ hitters, pitchers, allHitters, allPitchers, winPrice = null, league = null, fullHitters = null, fullPitchers = null }) {
   const [viewMode, setViewMode] = useState('combined'); // combined, hitters, pitchers
   // 'auto' = Ctrl wins when the league has draft_value.json, else Draft FV.
   const [sortBy, setSortBy] = useState('auto');
@@ -36,26 +42,68 @@ export default function DraftBoardPage({ hitters, pitchers, allHitters, allPitch
   const [weights, applyWeights] = useBoardWeights();
   const words = boardWords(weights);
   const scores = useMemo(() => boardScores([...hittersWithHybrid, ...pitchersWithHybrid], weights), [hittersWithHybrid, pitchersWithHybrid, weights]);
+  // Economy (draftValue.js): when on, the signing demand comes off the Board
+  // score in wins. _boardGross keeps the score before it for the hover.
+  const [econ, applyEcon] = useBoardEconomy();
+  const econWords = economyWords(econ, winPrice);
+  // Our depth (orgDepth.js): our org's players at his position, his age and
+  // younger or up to DEPTH_AGE_BAND years older, this year's picks included,
+  // against what our minor league teams need there (the user's per-team
+  // numbers). The Depth switch (off by default) turns the gap into Board wins:
+  // _boardBump, + where we are thin, - where we are crowded.
+  const myOrg = useAppConfig()?.leagues?.[league]?.my_org || null;
+  const orgIndex = useMemo(
+    () => buildOrgDepth([...(allHitters || []), ...(allPitchers || [])], [...(fullHitters || []), ...(fullPitchers || [])], myOrg),
+    [allHitters, allPitchers, fullHitters, fullPitchers, myOrg]);
+  const [depthSet, applyDepth] = useBoardDepth();
+  const depthNote = depthWords(depthSet, myOrg, orgIndex);
+  // My rating bars (draftBars.js): when on, players who miss the user's rating
+  // bars are hidden. barsHidden = how many of this view's class that is.
+  const [bars, applyBars] = useDraftBars();
+  const barsHidden = useMemo(() => {
+    let n = 0;
+    if (viewMode !== 'pitchers') n += hittersWithHybrid.filter(p => p.Name && !passesDraftBars(p, 'hitter', bars.bars)).length;
+    if (viewMode !== 'hitters') n += pitchersWithHybrid.filter(p => p.Name && !passesDraftBars(p, 'pitcher', bars.bars)).length;
+    return n;
+  }, [hittersWithHybrid, pitchersWithHybrid, viewMode, bars]);
+  const scored = (p, type) => {
+    const gross = scores.get(String(p.ID)) ?? null;
+    const cut = gross === null ? 0 : economyCut(p, econ, winPrice);
+    const depth = depthFor(orgIndex, p, myOrg, depthSet);
+    const bump = gross === null ? 0 : depthBump(depth, depthSet);
+    return { ...p, _type: type, _boardGross: gross, _boardCut: cut, _boardBump: bump, _boardScore: gross === null ? null : gross - cut + bump, _demand: parseDemand(p.DEM), _depth: depth, _depthNeed: depth ? depth.total : null };
+  };
+  // The Board cell's hover: the blend, then what demand and depth did to it.
+  const boardHover = (p) => {
+    if (!p._boardCut && !p._boardBump) return words;
+    const parts = [`${p._boardGross.toFixed(1)} before`];
+    if (p._boardCut) parts.push(`${p._boardCut > 0 ? '-' : '+'}${Math.abs(p._boardCut).toFixed(1)} for his ${p.DEM} demand`);
+    if (p._boardBump) parts.push(`${p._boardBump > 0 ? '+' : '-'}${Math.abs(p._boardBump).toFixed(1)} for our depth (${depthBumpWords(p._depth)})`);
+    return `${words}. ${parts.join(', ')}`;
+  };
 
   // Combined and sorted draft board
   const draftBoard = useMemo(() => {
     let players = [];
 
     if (viewMode !== 'pitchers') {
-      players.push(...hittersWithHybrid.map(p => ({ ...p, _type: 'H', _boardScore: scores.get(String(p.ID)) ?? null })));
+      players.push(...hittersWithHybrid.map(p => scored(p, 'H')));
     }
     if (viewMode !== 'hitters') {
-      players.push(...pitchersWithHybrid.map(p => ({ ...p, _type: 'P', _boardScore: scores.get(String(p.ID)) ?? null })));
+      players.push(...pitchersWithHybrid.map(p => scored(p, 'P')));
     }
 
     // Filter (draft files are already pre-filtered to draftable players by extract_data.py)
     players = players.filter(p => {
       if (!p.Name) return false;
+      if (bars.on && !passesDraftBars(p, p._type === 'P' ? 'pitcher' : 'hitter', bars.bars)) return false;
       const age = parseFloat(p.Age) || 99;
       const fv = p._fvScale || 0;
       if (age > maxAge || fv < minFV) return false;
       if (hideWrecked && p._wrecked) return false;
-      if (hideImpossible && p.DEM === 'Impossible' && (p._draftFV || 0) < 60) return false;
+      // The pool export writes the demand as 'Impos.' and the signability as 'Impossible'.
+      const impossible = p.DEM === 'Impossible' || p.DEM === 'Impos.' || p.Sign === 'Impossible';
+      if (hideImpossible && impossible && (p._draftFV || 0) < 60) return false;
       if (p._draftCeiling === null) return false; // no projection data at all
       return true;
     });
@@ -68,7 +116,17 @@ export default function DraftBoardPage({ hitters, pitchers, allHitters, allPitch
     const hasScore = players.some(p => Number.isFinite(p._boardScore));
     const key = sortBy === 'auto' ? (hasScore ? '_boardScore' : '_draftRawFV') : sortBy;
     players.sort((a, b) => {
-      if (key === '_boardScore' || key === 'Dev_CtrlWins') {
+      if (key === '_depthNeed') {
+        // the positions we are thinnest at first; the Board breaks ties
+        const d = (b._depthNeed ?? -9) - (a._depthNeed ?? -9);
+        return d !== 0 ? d : (b._boardScore ?? -99) - (a._boardScore ?? -99);
+      }
+      if (key === '_depthAhead') {
+        // fewest of our own players ahead of him first; the Board breaks ties
+        const d = (a._depth ? a._depth.ahead : 99) - (b._depth ? b._depth.ahead : 99);
+        return d !== 0 ? d : (b._boardScore ?? -99) - (a._boardScore ?? -99);
+      }
+      if (key === '_boardScore' || key === 'Dev_CtrlWins' || key === '_demand') {
         const d = (b[key] ?? -99) - (a[key] ?? -99);
         return d !== 0 ? d : (parseFloat(b._draftRawFV) || 0) - (parseFloat(a._draftRawFV) || 0);
       }
@@ -81,7 +139,7 @@ export default function DraftBoardPage({ hitters, pitchers, allHitters, allPitch
     });
 
     return players.slice(0, 200);
-  }, [hittersWithHybrid, pitchersWithHybrid, scores, viewMode, sortBy, maxAge, minFV, hideWrecked, hideImpossible]);
+  }, [hittersWithHybrid, pitchersWithHybrid, scores, econ, winPrice, orgIndex, myOrg, depthSet, bars, viewMode, sortBy, maxAge, minFV, hideWrecked, hideImpossible]);
 
   // Age distribution chart
   const ageDistribution = useMemo(() => {
@@ -125,6 +183,11 @@ export default function DraftBoardPage({ hitters, pitchers, allHitters, allPitch
     return '#94a3b8';
   };
 
+  const signColor = (sign) => {
+    const map = { 'Impossible': 'text-rose-400', 'Extremely Hard': 'text-orange-400', 'Hard': 'text-amber-300', 'Normal': 'text-slate-300', 'Easy': 'text-green-400', 'Very Easy': 'text-green-400' };
+    return map[sign] || 'text-slate-400';
+  };
+
   const durColor = (prone) => {
     const map = { 'Wrecked': '#f87171', 'Fragile': '#fb923c', 'Normal': '#cbd5e1', 'Durable': '#4ade80', 'Iron Man': '#22d3ee' };
     return map[prone] || '#cbd5e1';
@@ -147,6 +210,8 @@ export default function DraftBoardPage({ hitters, pitchers, allHitters, allPitch
         <h1 className="text-2xl font-bold text-white">Draft Board</h1>
         <p className="text-sm text-slate-400 mt-1">
           Board = {words}. The board ranks on it.
+          {econWords && <span className="block text-xs text-emerald-400 mt-0.5">{econWords}.</span>}
+          {depthNote && <span className="block text-xs text-sky-400 mt-0.5">{depthNote}.</span>}
           <span className="block text-xs text-slate-500 mt-0.5">
             Ctrl wins = the wins above a replacement-level player he gives over his first six MLB seasons, measured on the DEV league's real careers from his card today; Upside = its 90th percentile. Draft FV (age percentile 30% + ceiling 60% + projected peak 10%, Fragile / work ethic / intelligence adjust it) is put on the Ctrl wins scale before the blend; it ranks alone for a league with no draft value file.
           </span>
@@ -175,6 +240,9 @@ export default function DraftBoardPage({ hitters, pitchers, allHitters, allPitch
           <option value="Dev_CtrlWins">Sort by Ctrl wins</option>
           <option value="Dev_CtrlQ90">Sort by Upside</option>
           <option value="_draftRawFV">Sort by Draft FV</option>
+          <option value="_demand">Sort by Demand</option>
+          <option value="_depthNeed">Sort by our thinnest positions</option>
+          <option value="_depthAhead">Sort by fewest of ours ahead</option>
           <option value="_draftCeilingWAA">Sort by Ceiling (WAA)</option>
           <option value="_agePercentile">Sort by Age Percentile</option>
           <option value="_futureValue">Sort by Future Value</option>
@@ -186,6 +254,9 @@ export default function DraftBoardPage({ hitters, pitchers, allHitters, allPitch
         </select>
 
         <BoardWeights weights={weights} onApply={applyWeights} />
+        <BoardEconomy econ={econ} onApply={applyEcon} winPrice={winPrice} />
+        <BoardDepth setting={depthSet} onApply={applyDepth} teams={orgIndex.teams} />
+        <DraftBars setting={bars} onApply={applyBars} hidden={barsHidden} />
 
         <div className="flex items-center gap-2">
           <label className="text-xs text-slate-500">Max Age:</label>
@@ -278,9 +349,12 @@ export default function DraftBoardPage({ hitters, pitchers, allHitters, allPitch
                 <th>POS</th>
                 <th>ORG</th>
                 <th>Age</th>
+                <th title={`${myOrg || 'Our org'}: players at his position who are his age or younger, or up to ${DEPTH_AGE_BAND} years older, this year's picks included. LF and RF count together as corner OF. Green = at least a quarter short of what your minor league teams need there, red = at least a quarter over. Second number = how many of ours have more Ctrl wins than him. Hover a cell for the full number and the names.`}>Our depth</th>
                 <th title={`${words}. The board ranks on this.`}>Board</th>
                 <th title="Expected wins above a replacement-level player (-1 WAA) over his first six MLB-level seasons, from his card today. Learned from the DEV league's real careers (draft_value.json).">Ctrl wins</th>
                 <th title="The 90th percentile of Ctrl wins: his upside.">Upside</th>
+                <th title="Signing demand from the OOTP pool export. Slot = he signs for the slot value of the pick.">Demand</th>
+                <th title="Signability from the OOTP pool export.">Sign</th>
                 <th title="Age percentile x 0.30 + ceiling x 0.60 + projected peak x 0.10 (ceiling x 0.70 when there is no projected peak), then the durability, work ethic and intelligence modifiers.">Draft FV</th>
                 <th title="Percentile vs the whole league at this age, on current performance. The PROBABILITY half of Draft FV.">Age Pctl</th>
                 <th title="Best-case peak, WAA (vs average): the sheet's own MAX WAA P / WAP. No risk haircut. The PAYOFF half of Draft FV.">Ceiling</th>
@@ -321,7 +395,15 @@ export default function DraftBoardPage({ hitters, pitchers, allHitters, allPitch
                   <td>{player.POS}</td>
                   <td className="text-slate-400">{player.ORG}</td>
                   <td>{Math.round(parseFloat(player.Age) || 0)}</td>
-                  <td title={words}>
+                  <td title={player._depth ? player._depth.words : 'no org set for this league'} className="text-xs whitespace-nowrap">
+                    {player._depth ? (
+                      <span className="text-slate-400">
+                        <span className={`font-semibold ${player._depthNeed >= 0.25 ? 'text-green-400' : player._depthNeed <= -0.25 ? 'text-rose-400' : 'text-slate-200'}`}>{player._depth.n}</span>
+                        <span className="text-slate-600"> · </span>{player._depth.ahead} ahead
+                      </span>
+                    ) : <span className="text-slate-600">—</span>}
+                  </td>
+                  <td title={boardHover(player)}>
                     {Number.isFinite(player._boardScore) ? (
                       <span className="px-2 py-0.5 rounded font-bold text-sm"
                         style={{ color: ctrlColor(player._boardScore), background: `${ctrlColor(player._boardScore)}15` }}>
@@ -339,6 +421,10 @@ export default function DraftBoardPage({ hitters, pitchers, allHitters, allPitch
                   <td className="text-slate-300">
                     {Number.isFinite(player.Dev_CtrlQ90) ? player.Dev_CtrlQ90.toFixed(1) : ''}
                   </td>
+                  <td className={`text-xs whitespace-nowrap ${player._demand >= 5e6 ? 'text-rose-400 font-semibold' : player._demand >= 2e6 ? 'text-amber-300' : 'text-slate-400'}`}>
+                    {player.DEM || ''}
+                  </td>
+                  <td className={`text-xs whitespace-nowrap ${signColor(player.Sign)}`}>{player.Sign || ''}</td>
                   <td>
                     <span className="px-2 py-0.5 rounded font-bold text-sm"
                       style={{ color: fvColor(player._draftFV), background: `${fvColor(player._draftFV)}15` }}>

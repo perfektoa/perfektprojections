@@ -7,7 +7,7 @@ in neither tab and a few IDs with no MLB pitching stop only without it.
 
     python tgs-viz/tools/tests/test_metadata_paste.py
 
-Offline: StatsPlus is never asked and no file is written.
+Offline: StatsPlus is never asked and no project file is written.
 """
 import contextlib
 import io
@@ -153,6 +153,60 @@ class ForeignRows(unittest.TestCase):
     def test_blm_and_no_league_keep_every_row(self):
         self.assertEqual(len(M.mlb_only(self.ROWS, "BLM")), 4)
         self.assertEqual(len(M.mlb_only(self.ROWS, None)), 4)
+
+
+class OneRoleAbsent(unittest.TestCase):
+    """MLB pitchers in neither pasted tab: one role only = added from the
+    season totals; both roles = left out (totals cannot be split)."""
+
+    P = {"1": {"g": 31.0, "gs": 0.0, "bf": 152.0}, "2": {"g": 6.0, "gs": 4.0, "bf": 102.0},
+         "3": {"g": 5.0, "gs": 5.0, "bf": 120.0}, "4": {"g": 1.0, "gs": 0.0, "bf": 5.0}}
+
+    def test_split_by_role(self):
+        sp, rp, mixed = M.one_role_absent({"P": self.P}, ["4", "3", "2", "1"])
+        self.assertEqual((sp, rp, mixed), (["3"], ["1", "4"], ["2"]))
+
+    def test_none_absent(self):
+        self.assertEqual(M.one_role_absent({"P": self.P}, []), ([], [], []))
+
+    def test_row_follows_the_pasted_headers(self):
+        import csv
+        import tempfile
+        line = [7, "ID 7", "0"] + list(range(1, len(M.PIT_HDR) - 2))
+        hdr = ["ID", "Name", "ORG", "BF", "K", None, "IP Clean"]       # pasted order, a gap, a helper column
+        with tempfile.TemporaryDirectory() as tmp:
+            path = os.path.join(tmp, "RP_Data.csv")
+            with open(path, "w", newline="", encoding="utf-8-sig") as f:
+                csv.writer(f).writerows([["Player List"], hdr])
+            M.add_from_totals(path, hdr, {"pit": [line]}, ["7"], {"7": "Mario Mireles"})
+            rows = list(csv.reader(open(path, encoding="utf-8-sig")))
+        src = dict(zip(M.PIT_HDR, line))
+        self.assertEqual(rows[-1], ["7", "Mario Mireles", "0", str(src["BF"]), str(src["K"]), "", ""])
+        self.assertEqual(len(rows), 3)
+
+
+class LeftOutLines(unittest.TestCase):
+    """A pasted line of a pitcher with no MLB pitching in the season is not
+    copied to the role file; the other rows and the headers stay as pasted."""
+
+    def test_skip_ids_drop_only_those_rows(self):
+        import csv
+        import tempfile
+        from openpyxl import Workbook
+        with tempfile.TemporaryDirectory() as tmp:
+            xlsx, out = os.path.join(tmp, "m.xlsx"), os.path.join(tmp, "SP_Data.csv")
+            wb = Workbook()
+            ws = wb.active
+            ws.title = "SP Data"
+            for r in (["Player List"], ["ID", "Name", "BF"], [101, "A", 50], [102, "B", 6], ["103", "C", 70],
+                      ["Monday - OOTP Baseball 27.4 Build 76"]):
+                ws.append(r)
+            wb.save(xlsx)
+            M.write_workbook_tab(xlsx, "SP Data", out, skip_ids={"102"})
+            rows = list(csv.reader(open(out, encoding="utf-8-sig")))
+            self.assertEqual(rows, [["Player List"], ["ID", "Name", "BF"], ["101", "A", "50"], ["103", "C", "70"]])
+            M.write_workbook_tab(xlsx, "SP Data", out)
+            self.assertEqual(len(list(csv.reader(open(out, encoding="utf-8-sig")))), 5)
 
 
 if __name__ == "__main__":

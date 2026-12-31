@@ -45,6 +45,16 @@ from datetime import datetime, timedelta
 
 HERE = Path(__file__).resolve().parent
 BUTTONS = HERE / "buttons"
+BUTTONS_VER = None    # set in main(): ootp/buttons<version>/, images cut from that OOTP version
+
+def button_path(name):
+    """The image file of a button: the OOTP-version folder (ootp/buttons27/) when it has
+    one, else the shared ootp/buttons/ (cut from OOTP 26)."""
+    if BUTTONS_VER is not None:
+        p = BUTTONS_VER / f"{name}.png"
+        if p.exists():
+            return p
+    return BUTTONS / f"{name}.png"
 sys.path.insert(0, str(HERE.parent / "tgs-viz" / "tools"))
 import settings as ST  # noqa: E402  (OOTP folders, protected saves, extra profiles)
 
@@ -103,12 +113,9 @@ DEFAULT_PROFILES = {
     "BLM": {"game": "27", "master": "6", "prefix": "blm-run",
             "start_year": 2016, "target_year": 2026,
             "workbook": "The Sheets BLM/25 Regressions.xlsx"},
-    "TGS": {"game": "26", "master": None, "prefix": "tgs-run",
+    "TGS": {"game": "27", "master": "baseline", "prefix": "0tgs",
             "start_year": 2016, "target_year": 2026,
-            "workbook": "The Sheets TGS/25 Regressions.xlsx",
-            "note": "No pristine OOTP 26 baseline remains; regressions are frozen. "
-                    "When TGS moves to OOTP 27+: set game to the new version and master to a "
-                    "fresh pristine TGS-settings baseline in that version's saved_games."},
+            "workbook": "The Sheets TGS/25 Regressions.xlsx"},
     "DEV": {"game": "27", "mode": "continuous", "folder": "DEV TESTS", "source": "dump",
             "years": 5,
             "note": "Plain OOTP 27 league, all teams AI, simmed in place year after year. "
@@ -302,19 +309,56 @@ def _cursor_moves():
     p = PT(); _user32.GetCursorPos(ctypes.byref(p))
     return abs(p.x - 300) <= 3 and abs(p.y - 300) <= 3
 
+MOUSE_QUIET = 1.5     # s the pointer must rest before the script takes it back
+MOUSE_WAIT = 300      # s to wait for a resting mouse before the batch stops
+
+def _cursor():
+    class PT(ctypes.Structure):
+        _fields_ = [("x", ctypes.c_long), ("y", ctypes.c_long)]
+    p = PT(); _user32.GetCursorPos(ctypes.byref(p))
+    return p.x, p.y
+
+def _wait_mouse_quiet():
+    """Wait until the pointer has not moved for MOUSE_QUIET s. Blocked after MOUSE_WAIT s."""
+    t0 = last = time.time(); pos = _cursor()
+    while time.time() - last < MOUSE_QUIET:
+        time.sleep(0.1)
+        now = _cursor()
+        if now != pos:
+            pos, last = now, time.time()
+        if time.time() - t0 > MOUSE_WAIT:
+            raise Blocked(f"the mouse did not rest for {MOUSE_WAIT // 60} minutes, so the script could not click")
+
 def _native_click(x, y):
-    """Hover -> down -> brief hold -> up (the sequence OOTP actually registers). ctypes = no throw."""
+    """Hover -> down -> brief hold -> up (the sequence OOTP actually registers). ctypes = no throw.
+    The press goes wherever the pointer IS. A hand on the mouse can pull the pointer off the
+    button in the 0.09 s hover, and then the press lands somewhere else: OOTP's menu does not
+    open, or the click hits another window (2026-12-11: FILE missed 5 times in a row and the
+    batch stopped on a clean OOTP screen). So the pointer is checked before the press. When it
+    moved, the script waits for the mouse to rest and places it again."""
     x, y = int(round(x)), int(round(y))
-    _user32.SetCursorPos(x, y)
-    time.sleep(0.09)
+    said = False
+    while True:
+        _user32.SetCursorPos(x, y)
+        time.sleep(0.09)
+        cx, cy = _cursor()
+        if abs(cx - x) <= 3 and abs(cy - y) <= 3:
+            break
+        if not said:
+            print("    the mouse moved under the click - waiting for it to rest (hands off the mouse) ...")
+            said = True
+        _wait_mouse_quiet()
     _user32.mouse_event(MOUSEEVENTF_LEFTDOWN, 0, 0, 0, 0)
     time.sleep(0.05)
     _user32.mouse_event(MOUSEEVENTF_LEFTUP, 0, 0, 0, 0)
 
 def do_click(x, y):
+    """One click, then a full SETTLE second. OOTP is not instantly responsive: a click or
+    key sent while it still handles the last one is dropped, or lands on the wrong screen
+    (user rule 2026-12-08: a second between every single click)."""
     release_modifiers()
     _native_click(x, y)
-    time.sleep(0.10)
+    time.sleep(SETTLE)
 
 def do_double_click(x, y):
     """Two quick clicks at (x,y) - OOTP loads a saved game on a row double-click."""
@@ -329,10 +373,14 @@ def do_double_click(x, y):
     time.sleep(0.10)
 
 def press(key, n=1, interval=0.04):
+    """Key presses. Arrow keys repeat fast (list navigation); every other key, and the end
+    of every run of presses, gets the same full SETTLE second as a click."""
     import pyautogui
     old = pyautogui.PAUSE; pyautogui.PAUSE = 0
-    for _ in range(n):
-        pyautogui.press(key); time.sleep(interval)
+    fast = key in ("up", "down", "left", "right")
+    for i in range(n):
+        pyautogui.press(key)
+        time.sleep(interval if fast and i < n - 1 else SETTLE)
     pyautogui.PAUSE = old
 
 def notify(msg, title="winsim"):
@@ -346,24 +394,56 @@ def _edges(gray):
     mag = cv2.magnitude(gx, gy)
     return cv2.normalize(mag, None, 0, 255, cv2.NORM_MINMAX).astype("uint8")
 
+# OOTP 27 draws its drop-down menus, lists and dialogs with larger text than the button
+# images (cut from OOTP 26): "Load Game" and the Saved Games header both match best at 1.18x.
+# The top bar is the same size. So a template that misses at its own size is tried again at
+# these sizes, the best one wins, and that size is tried first from then on.
+ALT_SCALES = (1.18, 1.16, 1.20, 1.14, 1.22, 1.12, 1.24, 1.10, 1.26, 1.28, 1.30)
+_SCALE_HIT = {}        # template name -> the size that matched last
+SCAN_CONF = 0.90       # a resized image must score at least this (many sizes = more chance hits)
+
 def locate(name, region, conf=MATCH_CONF):
     import cv2
-    tpath = BUTTONS / f"{name}.png"
-    tmpl = cv2.imread(str(tpath))
-    if tmpl is None:
+    tpath = button_path(name)
+    tmpl0 = cv2.imread(str(tpath))
+    if tmpl0 is None:
         raise FileNotFoundError(f"missing button image: {tpath}  (capture it: --grab, then crop)")
     img, scale = grab(region)
-    tmpl = _edges(cv2.cvtColor(tmpl, cv2.COLOR_BGR2GRAY))
     img = _edges(cv2.cvtColor(img, cv2.COLOR_BGR2GRAY))
-    if tmpl.shape[0] > img.shape[0] or tmpl.shape[1] > img.shape[1]:
-        return None, 0.0
-    res = cv2.matchTemplate(img, tmpl, cv2.TM_CCOEFF_NORMED)
-    _, maxv, _, maxloc = cv2.minMaxLoc(res)
-    if maxv < conf:
-        return None, maxv
-    th, tw = tmpl.shape[:2]
-    return (region[0] + (maxloc[0] + tw / 2) / scale,
-            region[1] + (maxloc[1] + th / 2) / scale), maxv
+
+    def match(sc):
+        t = tmpl0 if sc == 1.0 else cv2.resize(tmpl0, None, fx=sc, fy=sc, interpolation=cv2.INTER_CUBIC)
+        tmpl = _edges(cv2.cvtColor(t, cv2.COLOR_BGR2GRAY))
+        if tmpl.shape[0] > img.shape[0] or tmpl.shape[1] > img.shape[1]:
+            return 0.0, None
+        res = cv2.matchTemplate(img, tmpl, cv2.TM_CCOEFF_NORMED)
+        _, maxv, _, maxloc = cv2.minMaxLoc(res)
+        th, tw = tmpl.shape[:2]
+        return maxv, (region[0] + (maxloc[0] + tw / 2) / scale,
+                      region[1] + (maxloc[1] + th / 2) / scale)
+
+    if tpath.parent != BUTTONS:            # an image cut from this OOTP version: its own size only
+        v, pt = match(1.0)
+        return (pt, v) if v >= conf else (None, v)
+    best, best_pt, best_sc = 0.0, None, 1.0
+    first = ([_SCALE_HIT[name]] if name in _SCALE_HIT else []) + [1.0]
+    for sc in first:                       # the size that worked before, then the image's own
+        v, pt = match(sc)
+        if v >= conf:
+            _SCALE_HIT[name] = sc
+            return pt, v
+        if v > best:
+            best, best_pt, best_sc = v, pt, sc
+    for sc in ALT_SCALES:                  # every other size; keep the best one
+        if sc in first:
+            continue
+        v, pt = match(sc)
+        if v > best:
+            best, best_pt, best_sc = v, pt, sc
+    if best >= max(conf, SCAN_CONF):
+        _SCALE_HIT[name] = best_sc
+        return best_pt, best
+    return None, best
 
 def wait_locate(name, timeout, conf=MATCH_CONF, poll=0.7):
     t0, best = time.time(), 0.0
@@ -377,13 +457,19 @@ def wait_locate(name, timeout, conf=MATCH_CONF, poll=0.7):
         time.sleep(poll)
     raise TimeoutError(f"'{name}' did not appear within {timeout}s (best {best:.2f})")
 
+def _settle():
+    """OOTP needs a moment after a menu, list or dialog shows before it takes the next click
+    (a click sent sooner is dropped). SETTLE seconds, never scaled down by --speed."""
+    time.sleep(SETTLE)
+
 def click_img(name, timeout=20, conf=MATCH_CONF):
     pt, s = wait_locate(name, timeout, conf)
+    _settle()                                 # it is on screen; give OOTP a moment, then click
     print(f"    click {name} ({s:.2f}) @ ({pt[0]:.0f},{pt[1]:.0f})")
     do_click(*pt)
 
 def click_if_present(name, timeout=8, conf=MATCH_CONF, poll=0.7):
-    if not (BUTTONS / f"{name}.png").exists():
+    if not button_path(name).exists():
         print(f"    (no {name}.png yet - skipping this optional pop-up)")
         return False
     t0 = time.time()
@@ -393,7 +479,7 @@ def click_if_present(name, timeout=8, conf=MATCH_CONF, poll=0.7):
             pt, s = locate(name, reg, conf)
             if pt:
                 print(f"    dismiss {name} ({s:.2f})")
-                do_click(*pt); return True
+                _settle(); do_click(*pt); return True
         time.sleep(poll)
     print(f"    {name} not present - continuing")
     return False
@@ -402,7 +488,7 @@ def ensure_open(opener, verify, attempts=5, settle=0.9, use_esc=False, conf=MATC
     import pyautogui
     for i in range(attempts):
         if use_esc:
-            pyautogui.press("esc"); time.sleep(0.3 * SLEEP_SCALE)
+            press("esc")
         click_img(opener)
         time.sleep(settle * SLEEP_SCALE)
         reg = ootp_window_bounds()
@@ -417,30 +503,45 @@ def open_menu(opener, item, use_esc=True, **kw):
     print(f"    click {item} ({s:.2f})")
     do_click(*pt)
 
-def open_load_list(attempts=5):
+class Blocked(TimeoutError):
+    """The script cannot drive OOTP, and the next clone would fail the same way: a pop-up it
+    has no picture of covers OOTP, or the mouse / keyboard is in use. Stops the batch."""
+
+def open_load_list(attempts=5, rounds=3, pause=20):
+    """FILE -> Load Game until the Saved Games list is up. `rounds` rounds of `attempts` tries,
+    `pause` s apart: a miss with a clean screen is someone on the mouse or keyboard, and that
+    passes (2026-12-11)."""
     import pyautogui
     def header():
         reg = ootp_window_bounds()
         pt, s = (locate(ROW_ANCHOR, reg) if reg else (None, 0.0))
         return pt, s
-    for i in range(attempts):
-        pt, s = header()
-        if pt:
-            return
-        print(f"    FILE -> Load Game [{i+1}/{attempts}]")
-        reset_input()
-        click_img("file_menu"); time.sleep(0.6)
-        reg = ootp_window_bounds()
-        lg, sc = (locate("load_game_item", reg) if reg else (None, 0.0))
-        if not lg:
-            print(f"    Load Game not found ({sc:.2f})"); pyautogui.press("escape"); continue
-        do_click(*lg)
-        for _ in range(8):
-            time.sleep(0.6)
+    for rnd in range(rounds):
+        if rnd:
+            print(f"    the FILE menu did not open in {attempts} tries. Is the mouse or keyboard in use? "
+                  f"Waiting {pause} s, then round {rnd+1}/{rounds}.")
+            time.sleep(pause)
+            activate_ootp()
+            clear_popups(timeout=2)            # a late pop-up the script does have a picture of
+        for i in range(attempts):
             pt, s = header()
             if pt:
-                print(f"    -> list up ({s:.2f})"); return
-    raise TimeoutError("Saved Games list never appeared via FILE -> Load Game")
+                return
+            print(f"    FILE -> Load Game [{i+1}/{attempts}]")
+            reset_input()
+            click_img("file_menu"); _settle()       # the FILE menu drops open
+            reg = ootp_window_bounds()
+            lg, sc = (locate("load_game_item", reg) if reg else (None, 0.0))
+            if not lg:
+                print(f"    Load Game not found ({sc:.2f})"); continue    # no Escape: OOTP 27 holds it for the next dialog
+            do_click(*lg)
+            for _ in range(8):
+                time.sleep(0.6)
+                pt, s = header()
+                if pt:
+                    print(f"    -> list up ({s:.2f})"); _settle(); return
+    _snap("blocked")                       # when a pop-up covers OOTP: cut its button from this
+    raise Blocked("Saved Games list never appeared via FILE -> Load Game")
 
 # ---------------------------------------------------------------- saved games
 def saved_league_names():
@@ -490,8 +591,10 @@ def keyboard_select_row(idx, total):
     press("up", total + 5); time.sleep(0.3)
     press("down", idx); time.sleep(0.2)
 
-ROW0_OFFSET = 21.0   # header-anchor center -> first data row (index 0) center, in screen px
-ROW_STEP    = 20.2   # vertical gap between adjacent rows, in screen px
+# Saved Games list rows, by the size the header anchor matched at:
+#   (header-anchor centre -> row 0 centre, gap between rows), in screen px
+ROW_GEOM = {1.0:  (21.0, 20.2),     # the OOTP 26 look
+            1.18: (26.0, 26.64)}    # the OOTP 27 look (measured 2026-12-08, 8 rows)
 
 def row_point(idx):
     """Screen point of Load-Game row `idx`, anchored on the list header (ROW_ANCHOR)."""
@@ -499,7 +602,24 @@ def row_point(idx):
     hp, s = (locate(ROW_ANCHOR, reg) if reg else (None, 0.0))
     if not hp:
         return None
-    return (hp[0], hp[1] + ROW0_OFFSET + idx * ROW_STEP)
+    ap = button_path(ROW_ANCHOR)
+    if ap.parent != BUTTONS and (ap.parent / "geometry.json").exists():
+        import json                         # measured with this version's own anchor image
+        geo = json.load(open(ap.parent / "geometry.json", encoding="utf-8"))
+        row0, step = geo["row0_offset"], geo["row_step"]
+    else:
+        k = _SCALE_HIT.get(ROW_ANCHOR, 1.0)     # a list drawn larger has taller rows too
+        row0, step = ROW_GEOM[min(ROW_GEOM, key=lambda s: abs(s - k))]
+    return (hp[0], hp[1] + row0 + idx * step)
+
+def max_visible_row():
+    """Last row of the Saved Games list that is surely on screen (geometry.json can lower it)."""
+    ap = button_path(ROW_ANCHOR)
+    g = ap.parent / "geometry.json"
+    if ap.parent != BUTTONS and g.exists():
+        import json
+        return json.load(open(g, encoding="utf-8")).get("max_visible_row", MAX_VISIBLE_ROW)
+    return MAX_VISIBLE_ROW
 
 def load_by_row_click(name):
     """Open Load Game, CLICK the target row at its computed position to SELECT it (deterministic,
@@ -508,18 +628,18 @@ def load_by_row_click(name):
     fresh clone, named to sort first) and Baseline (near the top), both always on screen."""
     open_load_list()
     idx, total = row_index_of(name)
-    if idx > MAX_VISIBLE_ROW:
+    if idx > max_visible_row():
         press("escape")
         raise SystemExit(f"{name!r} is row {idx} of {total} in the Load Game list and may be "
                          f"off-screen. Delete or rename saves so it sorts within the first "
-                         f"{MAX_VISIBLE_ROW} rows.")
+                         f"{max_visible_row()} rows.")
     p = row_point(idx)
     if not p:
         raise TimeoutError("list header not located - can't compute row position")
     print(f"    load {name}: click row {idx}/{total} @ ({p[0]:.0f},{p[1]:.0f}), then Enter")
-    do_click(*p); time.sleep(0.5)          # select the exact row
+    do_click(*p); _settle()                # select the exact row
     release_modifiers(); press("enter")    # Enter = default OK button = load the selected game
-    time.sleep(1.0 * SLEEP_SCALE)
+    _settle()
 
 def select_row_by_name(name):
     open_load_list()
@@ -554,29 +674,74 @@ def set_year():
     # load now just auto-plays to an already-reached year (a no-op) and is caught by NOSTART_ABORT.
     if TARGET_YEAR - LEAGUE_START_YEAR < 0:
         raise SystemExit(f"--year {TARGET_YEAR} is before --start-year {LEAGUE_START_YEAR}")
-    click_img("year_dropdown"); time.sleep(1.2 * SLEEP_SCALE)      # drop the year list open
-    if not (BUTTONS / f"year_{TARGET_YEAR}.png").exists():
-        raise SystemExit(f"missing button image: year_{TARGET_YEAR}.png  (capture it with --grab)")
-    reg = ootp_window_bounds()
-    pt, s = (locate(f"year_{TARGET_YEAR}", reg) if reg else (None, 0.0))
+    name = f"year_{TARGET_YEAR}"
+    if not button_path(name).exists():
+        raise SystemExit(f"missing button image: {name}.png  (capture it with --grab)")
+    # An image cut from this OOTP version matches its own year pixel for pixel (1.00) and the
+    # years next to it at up to 0.975, so only a near-exact hit counts, and only in the column
+    # under the year box (the same digits sit in the top bar's date).
+    exact = button_path(name).parent != BUTTONS
+    pt, s = None, 0.0
+    dd, _ = wait_locate("year_dropdown", 20)
+    _settle()                                  # the dialog just opened
+    for attempt in range(3):
+        # The open list covers the year box. So a year box still on screen means the list is
+        # closed (OOTP 27 can ignore a first click): click it. Escape does not close the list.
+        reg = ootp_window_bounds()
+        box, _ = (locate("year_dropdown", reg) if reg else (None, 0.0))
+        if box:
+            dd = box
+            print(f"    click year_dropdown @ ({dd[0]:.0f},{dd[1]:.0f})")
+            do_click(*dd)
+        for _ in range(5):
+            time.sleep(0.5)                                        # the year list drops open
+            reg = ootp_window_bounds()
+            if not reg:
+                continue
+            if exact:
+                pt, s = locate(name, (int(dd[0]) - 60, reg[1], 120, reg[3]), 0.985)
+            else:
+                pt, s = locate(name, reg)
+            if pt:
+                break
+        if pt:
+            break
+        print(f"    year {TARGET_YEAR} not found in the list (best {s:.2f}); trying again [{attempt + 1}/3]")
     if not pt:
         raise TimeoutError(f"year {TARGET_YEAR} not found in the list (best {s:.2f})")
+    _settle()                                  # the list is open; then click the year
     print(f"    click year {TARGET_YEAR} ({s:.2f}) @ ({pt[0]:.0f},{pt[1]:.0f})")
     do_click(*pt)
-    time.sleep(0.5 * SLEEP_SCALE)
+    _settle()
 
-def auto_play_to_year():
-    """Play -> Specified Date -> set year -> AUTO-PLAY, all by DIRECT clicks. (open_menu's
-    Esc-reset was arriving after the date dialog opened and closing it, so we don't use it.)"""
-    click_img("play_menu"); time.sleep(1.0 * SLEEP_SCALE)          # open the Play menu
-    reg = ootp_window_bounds()
-    pt, s = (locate("specified_date", reg) if reg else (None, 0.0))
+def auto_play_to_year(go=True):
+    """Play -> Specified Date -> set year -> AUTO-PLAY (not clicked when go is False), all by
+    DIRECT clicks. (open_menu's
+    Esc-reset was arriving after the date dialog opened and closing it, so we don't use it.)
+    OOTP 27 can ignore the first click after its window comes to the front, so the Play menu
+    is clicked again when its items do not show."""
+    pt, s = None, 0.0
+    for attempt in range(4):
+        click_img("play_menu")                                     # open the Play menu
+        for _ in range(6):
+            time.sleep(0.5)
+            reg = ootp_window_bounds()
+            pt, s = (locate("specified_date", reg) if reg else (None, 0.0))
+            if pt:
+                break
+        if pt:
+            break
+        print(f"    Play menu did not open (specified_date {s:.2f}); clicking it again [{attempt + 1}/4]")
     if not pt:
         raise TimeoutError(f"'specified_date' not visible after Play menu (best {s:.2f})")
+    _settle()                                                     # the menu is open; then click the item
     print(f"    click specified_date ({s:.2f})")
-    do_click(*pt); time.sleep(1.2 * SLEEP_SCALE)                   # AUTO-PLAY TO DATE dialog opens
-    set_year()                                                    # pick the target year
-    time.sleep(0.3 * SLEEP_SCALE)
+    do_click(*pt)                                                 # AUTO-PLAY TO DATE dialog opens
+    set_year()                                                    # waits for the dialog, picks the year
+    if not go:                                                    # --test-year: find it, do not click it
+        pt, s = wait_locate("autoplay", 10)
+        print(f"    AUTO-PLAY button found ({s:.2f}) @ ({pt[0]:.0f},{pt[1]:.0f}) - not clicked")
+        return
     click_img("autoplay")                                         # start the sim
 
 def wait_reload(gone_within=12.0, back_within=240.0):
@@ -604,10 +769,10 @@ def run_macro(ctx, macro=None):
     import pyautogui
     for step in (macro or MACRO):
         op = step[0]
-        if op == "activate":       activate_ootp()
+        if op == "activate":       activate_ootp(); _settle()
         elif op == "sleep":        time.sleep(step[1] * SLEEP_SCALE)
         elif op == "click":        click_img(step[1])
-        elif op == "dismiss":      click_if_present(step[1], timeout=step[2] if len(step) > 2 else 8)
+        elif op == "dismiss":      clear_popups(timeout=step[2] if len(step) > 2 else 8)
         elif op == "auto_play":    auto_play_to_year()
         elif op == "auto_play_cont": auto_play_continuous()
         elif op == "wait_reload":  wait_reload()
@@ -616,12 +781,58 @@ def run_macro(ctx, macro=None):
         elif op == "key":
             release_modifiers()
             for _ in range(step[2] if len(step) > 2 else 1):
-                pyautogui.press(step[1])
+                press(step[1])
         elif op == "select_league": select_row_by_name(ctx["league"])
         elif op == "load_row":     load_by_row_click(ctx["league"])
         elif op == "set_year":     set_year()
         else: raise ValueError(f"unknown macro op {op}")
         time.sleep(0.3 * SLEEP_SCALE)
+
+def popup_buttons():
+    """Pictures of buttons that close a pop-up: nice_button, plus every popup_*.png in this
+    OOTP version's picture folder. A new pop-up is taught by adding one picture there."""
+    names = ["nice_button"] if button_path("nice_button").exists() else []
+    if BUTTONS_VER is not None and BUTTONS_VER.is_dir():
+        names += sorted(q.stem for q in BUTTONS_VER.glob("popup_*.png"))
+    return names
+
+def clear_popups(timeout=8, snap=None, poll=0.7):
+    """Click the button of every known pop-up on screen. The end-of-sim boxes can come several
+    in a row, so after each click it looks 5 s more. Waits up to `timeout` s for the first.
+    With `snap`: when none showed, saves ootp/_diag_<snap>.png (a new pop-up's button is cut
+    from that picture). Returns the number of clicks."""
+    names, clicked, best, t0 = popup_buttons(), 0, 0.0, time.time()
+    while names and clicked < 12:
+        reg, hit = ootp_window_bounds(), None
+        if reg:
+            for n in names:
+                pt, sc = locate(n, reg)
+                best = max(best, sc)
+                if pt:
+                    hit = (n, pt, sc); break
+        if hit:
+            print(f"    pop-up: click {hit[0]} ({hit[2]:.2f})")
+            _settle(); do_click(*hit[1]); clicked += 1
+            t0 = time.time() - max(0.0, timeout - 5.0)
+            continue
+        if time.time() - t0 >= timeout:
+            break
+        time.sleep(poll)
+    if not clicked:
+        print(f"    no known pop-up on screen (best match {best:.2f})")
+        if snap:
+            _snap(snap)
+    return clicked
+
+def close_leftovers():
+    """After a failed clone: close a date dialog or Saved Games list that is still open.
+    Escape is sent only while one of them is on screen. OOTP 27 holds an Escape sent with
+    nothing open and uses it on the next dialog (it closed the date dialog as it opened)."""
+    for _ in range(3):
+        reg = ootp_window_bounds()
+        if not reg or not any(locate(n, reg, 0.95)[0] for n in ("autoplay", ROW_ANCHOR)):
+            return
+        press("escape")
 
 # ---------------------------------------------------------------- sim lifecycle
 def sentinel_path(lg):
@@ -635,7 +846,7 @@ def latest_dump_year(lg):
 
 def dismiss_please_read(conf=0.90):
     import pyautogui
-    if not (BUTTONS / "please_read.png").exists():
+    if not button_path("please_read").exists():
         return False
     reg = ootp_window_bounds()
     if not reg:
@@ -644,7 +855,7 @@ def dismiss_please_read(conf=0.90):
     if not pt:
         return False
     print(f"    PLEASE READ modal ({s:.2f}) - pressing OK")
-    activate_ootp(); release_modifiers(); pyautogui.press("enter")
+    activate_ootp(); release_modifiers(); press("enter")
     return True
 
 def clear_sim_blockers():
@@ -656,16 +867,16 @@ def clear_sim_blockers():
     if not reg:
         return False
     hit = False
-    if (BUTTONS / "nice_button.png").exists():
-        pt, s = locate("nice_button", reg)
+    for n in popup_buttons():
+        pt, s = locate(n, reg)
         if pt:
-            print(f"    mid-sim CONGRATULATIONS ({s:.2f}) - clicking NICE! to resume")
+            print(f"    mid-sim pop-up {n} ({s:.2f}) - clicking it to resume")
             do_click(*pt); hit = True
-    if (BUTTONS / "please_read.png").exists():
+    if button_path("please_read").exists():
         pt, s = locate("please_read", reg, 0.90)
         if pt:
             print(f"    mid-sim PLEASE READ ({s:.2f}) - pressing OK to resume")
-            activate_ootp(); release_modifiers(); pyautogui.press("enter"); hit = True
+            activate_ootp(); release_modifiers(); press("enter"); hit = True
     return hit
 
 def wait_for_sim(lg, resume=None, timeout=SIM_TIMEOUT, watch=None):
@@ -702,6 +913,7 @@ def wait_for_sim(lg, resume=None, timeout=SIM_TIMEOUT, watch=None):
             last_resume = now; stuck_reissues += 1
             print(f"    {lg.stem} stalled at {seen} - clear pop-ups + re-issue auto-play "
                   f"(reissue #{stuck_reissues})")
+            _snap(f"stall_{lg.stem}_{seen}")
             try:
                 clear_sim_blockers(); time.sleep(1.0)
                 if resume: resume()
@@ -777,7 +989,9 @@ def _names_ever_used():
     used = set()
     for txt in (HERE.parent / "tgs-viz" / "engine" / "calib").glob("*/archived_clones.txt"):
         try:
-            used |= {ln.strip() for ln in open(txt, encoding="utf-8") if ln.strip()}
+            # the ledger stores folder names ("0tgs16.lg"); clone names have no ".lg"
+            used |= {re.sub(r"\.lg$", "", ln.strip(), flags=re.I)
+                     for ln in open(txt, encoding="utf-8") if ln.strip()}
         except OSError:
             pass
     try:
@@ -801,6 +1015,18 @@ def next_free_names(prefix, n):
             raise SystemExit("could not find free clone names")
     return out
 
+def fit_names(names):
+    """The first clones of `names` that fit in the Load Game list. A clone loads by a click on
+    its row, and rows past max_visible_row() sit off-screen (OOTP 27 shows 16 rows; the saves
+    already in the folder take rows too). One batch is cut to what fits; the next batch, after
+    the spent saves are deleted, takes the rest."""
+    have, top = set(saved_league_names()), max_visible_row()
+    for k in range(len(names), 0, -1):
+        order = sorted(have | set(names[:k]), key=str.lower)
+        if max(order.index(n) for n in names[:k]) <= top:
+            return names[:k]
+    return []
+
 def run_one(master, clone_name, dry=False):
     guard(clone_name)
     lg = clone_master(master, clone_name, dry=dry)
@@ -812,10 +1038,11 @@ def run_one(master, clone_name, dry=False):
     print(f"  sim launched; waiting for dump_{TARGET_YEAR - 1}_yearly ...")
     if not wait_for_sim(lg, resume=auto_play_to_year):
         raise TimeoutError(f"{clone_name}: sim did not reach {TARGET_YEAR} in time")
-    # the end-of-run CONGRATULATIONS box appears a few sec after the last dump; clear it so
-    # the next clone can drive File->Load Game unobstructed. Waits up to 30s for it to show.
+    # The end-of-run CONGRATULATIONS box shows when auto-play ends, a while after the last dump
+    # (OOTP 27 sims on to 1/1 first). Clear it so the next clone can drive File->Load Game.
+    # Waits up to 60 s for it; goes on the moment it is clicked.
     time.sleep(2.0)
-    click_if_present("nice_button", timeout=30)
+    clear_popups(timeout=60, snap="simend")
     print(f"  OK {clone_name} done  (dumps: {dump_years(lg)})")
 
 # ---------------------------------------------------------------- continuous mode (one long-lived league)
@@ -1322,7 +1549,7 @@ def run_continuous(a, prof, ver):
 
 # ---------------------------------------------------------------- main
 def main():
-    global SAVED, WIN_TITLE, TARGET_YEAR, LEAGUE_START_YEAR, SLEEP_SCALE, WAIT_MINUTES, BUTTONS
+    global SAVED, WIN_TITLE, TARGET_YEAR, LEAGUE_START_YEAR, SLEEP_SCALE, WAIT_MINUTES, BUTTONS, BUTTONS_VER
     make_dpi_aware()
 
     ap = argparse.ArgumentParser(description="Clone a pristine OOTP baseline and auto-sim it, repeatedly (Windows).")
@@ -1394,6 +1621,7 @@ def main():
     SAVED = Path(a.saved) if a.saved else g["saved"]
     WIN_TITLE = a.title or g.get("title", WIN_TITLE)
     if a.buttons: BUTTONS = Path(a.buttons)
+    else: BUTTONS_VER = HERE / f"buttons{ver}"
     TARGET_YEAR = a.year if a.year is not None else prof.get("target_year", TARGET_YEAR)
     LEAGUE_START_YEAR = a.start_year if a.start_year is not None else prof.get("start_year", LEAGUE_START_YEAR)
     if a.speed is not None: SLEEP_SCALE = a.speed
@@ -1506,9 +1734,23 @@ def main():
         raise SystemExit("pass --master <pristine league> (see --list), e.g. --master 6")
     guard(a.master)  # never let the master be used as a sim target name
     names = next_free_names(a.prefix, a.runs)
+    cut = None
+    if not a.clone_only:                 # clones made for a sim by hand need no row
+        fit = fit_names(names)
+        if not fit:
+            raise SystemExit(f"No room for a new clone in OOTP {ver}'s Load Game list: the saves already in "
+                             f"{SAVED} fill rows 0 to {max_visible_row()}.\n  Run Recalibrate (it deletes the "
+                             f"spent clone saves), then start again.")
+        if len(fit) < len(names):
+            cut, names = len(names), fit
 
     print(f"winsim: OOTP {ver} | saved={SAVED}")
-    print(f"  master={a.master} (pristine)  runs={a.runs}  {LEAGUE_START_YEAR} -> {TARGET_YEAR}")
+    print(f"  master={a.master} (pristine)  runs={len(names)}  {LEAGUE_START_YEAR} -> {TARGET_YEAR}")
+    if cut:
+        print(f"  {cut} clones asked, {len(names)} fit: OOTP {ver}'s Load Game list shows rows 0 to "
+              f"{max_visible_row()}, and the saves already there take rows too.")
+        print(f"  This batch sims {len(names)}. A grind then recalibrates, deletes the spent saves and "
+              f"goes on with the next batch.")
     print(f"  clones: {', '.join(names)}")
     if a.dry_run:
         print("\nDRY RUN - nothing copied, nothing clicked.\n")
@@ -1536,15 +1778,10 @@ def main():
     activate_ootp()
     if _cursor_moves() and a.test_year:
         print("TEST YEAR: Play -> Specified Date -> set year (NO auto-play), then snapshot.")
-        for _ in range(4):                                        # clear any leftover dialog/list
-            press("escape"); time.sleep(0.35)
-        click_img("play_menu"); time.sleep(1.0 * SLEEP_SCALE)
-        reg = ootp_window_bounds()
-        pt, s = (locate("specified_date", reg) if reg else (None, 0.0))
-        if not pt:
-            print(f"    specified_date not found (best {s:.2f})"); return
-        do_click(*pt); time.sleep(1.2 * SLEEP_SCALE)
-        set_year()
+        # No Escape presses here: OOTP 27 holds an Escape sent with nothing open and uses it
+        # on the next dialog, so the date dialog closed the moment it opened.
+        _settle()
+        auto_play_to_year(go=False)                               # the sim's own path, minus the last click
         time.sleep(0.4); _snap("after_setyear")
         print("\nTEST YEAR done - check ootp\\_diag_after_setyear.png: does the dialog read the target year?")
         return
@@ -1559,7 +1796,7 @@ def main():
 
     print("Abort: slam mouse into a screen corner (FAILSAFE) or Ctrl-C.")
     keep_awake()
-    done, failed = [], []
+    done, failed, blocked = [], [], False
     for i, n in enumerate(names, 1):
         print(f"\n=== run {i}/{len(names)}: {n} ===")
         try:
@@ -1567,21 +1804,30 @@ def main():
             done.append(n)
         except KeyboardInterrupt:
             raise
+        except Blocked as e:
+            failed.append(n); blocked = True
+            print(f"  !! {n} FAILED: {e}")
+            print("  STOPPING this batch. Two causes are known. (1) A pop-up covers OOTP and the script has")
+            print("  no picture of its button: look at ootp\\_diag_blocked.png. (2) The mouse or keyboard")
+            print("  was in use while the script changed leagues: the screenshot then shows a clean screen.")
+            print("  Leave OOTP as it is and tell Claude. The clones that finished are kept.")
+            break
         except Exception as e:
             failed.append(n)
             print(f"  !! {n} FAILED: {e}")
-            print(f"  cleaning up the UI (escape x4) and moving on to the next clone...")
+            print(f"  cleaning up the UI and moving on to the next clone...")
             try:
-                activate_ootp()
-                for _ in range(4):
-                    press("escape"); time.sleep(0.4)
-                click_if_present("nice_button", timeout=5)        # in case a congrats is up
+                activate_ootp(); _settle()
+                close_leftovers()
+                clear_popups(timeout=5)                           # in case a congrats is up
             except Exception as e2:
                 print(f"     (cleanup hiccup, continuing: {e2})")
     print(f"\nALL DONE. {len(done)} ok, {len(failed)} failed.")
     if done:   print("  ok:     " + ", ".join(done))
     if failed: print("  failed: " + ", ".join(failed) + "  (their clone folders are unused - safe to delete)")
     print("Now run Recalibrate (or let Grind go on) to fold the new clones into the calibration.")
+    if blocked:
+        raise SystemExit(2)
 
 if __name__ == "__main__":
     main()

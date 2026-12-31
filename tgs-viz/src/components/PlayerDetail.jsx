@@ -3,13 +3,14 @@ import { LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContai
 import { calculateFutureValue } from '../lib/futureValue';
 import { controlWindow, formatControl } from '../lib/serviceTime';
 import { formatCellValue, getCellColorClass } from '../lib/columns';
-import { loadRatingTrends, playerHistory } from '../lib/ratingTrends';
+import { loadRatingTrends, playerHistory, shortRatingLabel } from '../lib/ratingTrends';
 import { loadAgeCurve } from '../lib/ageCurve';
 import { loadRatingPath, pathBands, bestOf, fallOffYear } from '../lib/ratingPaths';
 import { useDataVersion } from '../lib/dataVersion';
 import { devSummary, devPeakText, devBasisText, devIsMl, devMlWords, fmtWaa } from '../lib/devSignals';
 import { getWorkEthicModifier, getIntelligenceModifier } from '../lib/draftFV';
 import { trainingNotes, TRAIN_PEAK_BAR } from '../lib/orgBuilder';
+import { canStartMLBNow, MLB_STARTER_PITCH_BAR } from '../lib/starterRule';
 import { X } from 'lucide-react';
 
 /**
@@ -217,7 +218,7 @@ function RatingHistory({ player }) {
         <>
           {shown.map(r => (
             <div key={r.col} className="flex items-center justify-between gap-2 py-0.5">
-              <span className="text-slate-500 text-xs w-16 shrink-0">{r.col}</span>
+              <span className="text-slate-500 text-xs w-16 shrink-0">{shortRatingLabel(r.col)}</span>
               <Sparkline values={r.values} delta={r.delta} />
               <span className="text-xs font-mono text-slate-300 w-16 text-right">
                 {r.first} → {r.last}
@@ -674,6 +675,11 @@ export default function PlayerDetail({ player, onClose, type = 'hitter' }) {
               ) : (
                 <>
                   {statLine('SP WAA (wtd)', player['WAA wtd'], 'WAA wtd')}
+                  {Number.isFinite(parseFloat(player['WAA wtd'])) && !canStartMLBNow(player) && (
+                    <div className="text-[10px] text-amber-400 leading-tight pb-0.5">
+                      Cannot start in MLB now: fewer than two pitches at {MLB_STARTER_PITCH_BAR}+.
+                    </div>
+                  )}
                   {statLine('SP WAR', player['WAR wtd'], 'WAR wtd')}
                   {statLine('RP WAA (wtd)', player['WAA wtd RP'], 'WAA wtd RP')}
                   {statLine('RA/9 (wtd)', player['RA/9 wtd'], 'RA/9 wtd')}

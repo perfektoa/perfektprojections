@@ -1049,7 +1049,7 @@ def clear_date_memo():
 # refresh.py, draft.py, metadata_inputs.py, growth_lenses.py,
 # statsplus_history.py, fetch_actuals.py and the saved replies under .cache.
 COLUMNS = {
-    "players": (("ID",), ("date_of_birth", "draft_eligible", "is_on_dl", "is_on_dl60", "dl_days_this_year",
+    "players": (("ID",), ("date_of_birth", "draft_eligible", "is_on_dl", "is_on_dl60", "dl_days_this_year", "injury_is_injured", "injury_left",
                           "designated_for_assignment", "is_on_waivers", "mlb_service_years",
                           "mlb_service_days", "mlb_service_days_this_year")),
     "contract": (("player_id",), ("current_year", "years", "salary0", "is_major", "no_trade")),
@@ -1444,6 +1444,13 @@ def attach_contract_injury(recs, cmap, pmap, columns=None):
             dld = _to_int(p.get("dl_days_this_year"))
             if dld is not None:
                 r["DLDays"] = dld
+            # Hurt NOW, on the DL or not, and the days left. DLDays above is days
+            # SPENT on the DL this season: a healthy player keeps it all year.
+            if has("injury_is_injured"):
+                r["Injured"] = str(p.get("injury_is_injured")) == "1"
+                left = _to_int(p.get("injury_left"))
+                if left is not None:
+                    r["InjuryDays"] = left
             if has("designated_for_assignment"):
                 r["DFA"] = str(p.get("designated_for_assignment")) == "1"
             if has("is_on_waivers"):
