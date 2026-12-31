@@ -28,7 +28,7 @@
 - **Log line:** a recalibrate from the pile (no sim on disk) now prints `sim ratings: no new sim on disk ...` in place of the `!! SIM RATINGS` warning. The warning stays for a sim dump with no ratings.
 - **Still on the old scale:** the S-curve scale step and level offsets read the 2045 season (`metadata_inputs`, ratings pull of 2026-10-12, OOTP 26 numbers). Update TGS Metadata after the 2046 season ends puts that layer on OOTP 27 numbers.
 - **`6.lg` is spent:** it holds a simmed 2016 season and a dump, so `winsim.py` refuses to clone it. BLM does not grind today; a Grind BLM needs a fresh master first.
-- **Not committed.**
+- **Committed and pushed 2026-12-31** (b193d00 code, 66eed0f calibration, 47114bd data).
 
 ## ⏵ RISERS SCREEN (2026-12-14)
 
@@ -37,7 +37,7 @@
 - **Rules in the script:** gains use Pot and Ovr only, because they stay level across a league-wide re-scale of the single ratings (2045-11-05, the OOTP 27 move: rating totals dropped 5 to 10 points, Pot and Ovr moved 0.1 to 0.4). A gain leaves out any pull where the listed position changed (closer and reliever count as one position); the change is listed on its own with its Pot and Ovr change. The 2046-01-01 TGS pull has bad Pot values (the next pull took them back league-wide); the script finds such a pull by itself and leaves its Pot out. Jumps are dated only where two pulls are 45 days or less apart.
 - **Checked:** all 2,177 TGS players in the file match the archive for the season window (154 with a position change taken out). Page checked on a dev copy: filters, sorting, team picker, open row, no console errors. `node control/test/fileMap.test.mjs`: 175 passed.
 - **Same session, Rating Trends page:** a Team picker (opens on the league's own org, lists every mover of that org, no top-40 cut); the label `HT P` shows as `BA P` everywhere.
-- **Not committed.** Farm-growth findings of the same day (budget, playing time, team or players) are in the memory file `project_tgs_farm_study.md`.
+- **Committed and pushed 2026-12-31.** Farm-growth findings of the same day (budget, playing time, team or players) are in the memory file `project_tgs_farm_study.md`.
 
 ## ⏵ TGS PILE IS OOTP 27 ONLY (2026-12-14, newest)
 
